@@ -416,6 +416,41 @@ html.dark .del-modal-box, html.dark .modal-box { background: var(--surface) !imp
 .pick-clear { margin-top:8px; padding:6px 14px; border-radius:8px; border:1.5px solid var(--border); background:var(--surface); color:var(--text2); font-family:'Sarabun',sans-serif; font-size:12.5px; font-weight:600; cursor:pointer; }
 .pick-clear:hover { border-color:#ef4444; color:#ef4444; }
 .pick-legend { margin-top:6px; font-size:.78em; color:#ef4444; }
+
+/* ── โหมด "อื่นๆ" (เลือกวันที่ → popup ค้นหารายชื่อข้ามแผนก) ── */
+.mode-toggle-4 .mode-btn { padding:9px 4px; font-size:12.5px; }
+.pick-day { position:relative; }
+.pick-cnt { position:absolute; top:3px; right:5px; font-size:10px; font-weight:800; line-height:1; color:var(--blue); }
+.pick-day.sel .pick-cnt { color:#fff; }
+.oth-list { margin-top:10px; display:flex; flex-direction:column; gap:6px; }
+.oth-row { display:flex; align-items:flex-start; gap:8px; padding:8px 10px; border:1.5px solid var(--border); border-radius:10px; background:var(--bg); }
+.oth-row.bad { border-color:#ef4444; background:rgba(239,68,68,0.08); }
+.oth-main { flex:1; min-width:0; }
+.oth-who { font-weight:700; color:var(--text); font-size:13px; }
+.oth-dept { font-weight:600; color:var(--text3); font-size:11.5px; margin-left:4px; }
+.oth-days { font-size:12px; color:var(--text2); margin-top:2px; line-height:1.5; }
+.oth-bad { font-size:12px; color:#ef4444; margin-top:2px; font-weight:600; }
+.oth-rm { cursor:pointer; color:var(--text3); font-size:18px; line-height:1; padding:0 4px; }
+.oth-rm:hover { color:#ef4444; }
+.day-box { text-align:left; border-color:var(--border); max-width:460px; padding:20px 18px; max-height:92vh; display:flex; flex-direction:column; }
+.day-hd { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:12px; }
+.day-title { font-size:1.02em; font-weight:800; color:var(--text); }
+.day-x { width:32px; height:32px; border-radius:8px; border:1.5px solid var(--border); background:var(--surface); color:var(--text2); font-size:18px; line-height:1; cursor:pointer; }
+.day-x:hover { color:#ef4444; border-color:#ef4444; }
+.day-list { max-height:min(320px,42vh); margin:10px 0 6px; flex:1; overflow-y:auto; }
+.day-note { font-size:.78em; color:var(--text3); line-height:1.5; margin-bottom:10px; }
+.day-sel-wrap { max-height:96px; overflow-y:auto; }
+.day-sel-wrap .selected-tags { padding:4px 0 2px; }
+.sel-tag.bad { background:rgba(239,68,68,0.10); border-color:rgba(239,68,68,0.35); color:#ef4444; }
+.sel-tag.bad .rm { color:#ef4444; }
+.oi-name { flex:1; min-width:0; }
+.oi-dept { font-size:11.5px; color:var(--text2); background:var(--bg2); padding:2px 8px; border-radius:12px; white-space:nowrap; }
+.oi-busy { font-size:11px; color:#ef4444; font-weight:700; white-space:nowrap; }
+.day-foot { display:flex; gap:8px; }
+.day-btn { flex:1; padding:11px; border-radius:10px; font-family:'Sarabun',sans-serif; font-size:14px; font-weight:700; cursor:pointer; border:1.5px solid var(--border); background:var(--surface); color:var(--text2); }
+.day-btn:hover { border-color:var(--border-hover); color:var(--text); }
+.day-btn.pri { flex:2; background:var(--blue); border-color:var(--blue); color:#fff; }
+.day-btn.pri:hover { filter:brightness(1.08); color:#fff; }
 </style>
 </head>
 <body>
@@ -430,10 +465,11 @@ html.dark .del-modal-box, html.dark .modal-box { background: var(--surface) !imp
   <div class="card">
     <div class="card-lbl"><span class="clbl-dot">👥</span>ข้อมูลกำลังพล</div>
     <span class="fld">รูปแบบการเลือก</span>
-    <div class="mode-toggle" style="margin-bottom:16px">
+    <div class="mode-toggle mode-toggle-4" style="margin-bottom:16px">
       <button class="mode-btn active" id="mode-single" onclick="setMode('single')">👤 ทีละคน</button>
       <button class="mode-btn" id="mode-multi"  onclick="setMode('multi')">👥 หลายคน</button>
       <button class="mode-btn" id="mode-import" onclick="setMode('import')">📥 นำเข้าไฟล์</button>
+      <button class="mode-btn" id="mode-other"  onclick="setMode('other')">📌 อื่นๆ</button>
     </div>
     <div id="manual-select-wrap">
     <span class="fld">แผนก</span>
@@ -506,7 +542,7 @@ html.dark .del-modal-box, html.dark .modal-box { background: var(--surface) !imp
 
   <div class="card">
     <div class="card-lbl"><span class="clbl-dot">📅</span>ช่วงวันที่</div>
-    <div class="mode-toggle" style="margin-bottom:14px">
+    <div class="mode-toggle" id="date-mode-toggle" style="margin-bottom:14px">
       <button type="button" class="mode-btn active" id="dm-range" onclick="setDateMode('range')">↔️ ช่วงต่อเนื่อง</button>
       <button type="button" class="mode-btn" id="dm-pick" onclick="setDateMode('pick')">🗓️ เลือกเป็นรายวัน</button>
     </div>
@@ -555,6 +591,23 @@ html.dark .del-modal-box, html.dark .modal-box { background: var(--surface) !imp
   </div>
 </div>
 
+<div class="modal-ov" id="day-modal" onclick="if(event.target===this)closeDayPopup()">
+  <div class="modal-box day-box">
+    <div class="day-hd">
+      <div class="day-title" id="day-title">เลือกรายชื่อ</div>
+      <button type="button" class="day-x" onclick="closeDayPopup()" aria-label="ปิด">×</button>
+    </div>
+    <input type="text" id="day-search" class="combo-input" placeholder="🔍 พิมพ์ชื่อ หรือ แผนก เพื่อค้นหา..." autocomplete="off" oninput="renderDayList()">
+    <div class="day-sel-wrap" id="day-sel-wrap"></div>
+    <div class="name-list-wrap day-list" id="day-list"></div>
+    <div class="day-note" id="day-note"></div>
+    <div class="day-foot">
+      <button type="button" class="day-btn" onclick="clearDay()">ล้างวันนี้</button>
+      <button type="button" class="day-btn pri" onclick="closeDayPopup()">ตกลง</button>
+    </div>
+  </div>
+</div>
+
 <div id="toast"></div>
 
 <script>
@@ -596,7 +649,7 @@ window.onload = async function(){ await initLoad(); };
 let leavesByDept = {};              // แผนก → รายการลาของแผนกนั้น (รวมที่เพิ่งบันทึกในหน้านี้)
 const deptReq = {};                 // คำขอที่กำลังบินอยู่ (กันยิงซ้ำ)
 let leavesLoadPromise = Promise.resolve();
-function rebuildAllLeaves() { allLeaves = [].concat(...Object.values(leavesByDept)); if (typeof dateMode !== 'undefined' && dateMode==='pick') renderPick(); }
+function rebuildAllLeaves() { allLeaves = [].concat(...Object.values(leavesByDept)); if (typeof dateMode !== 'undefined' && dateMode==='pick') renderPick(); if (typeof refreshDayPopupIfOpen === 'function') refreshDayPopupIfOpen(); }
 function addLeaveLocal(item) { if (leavesByDept[item.dept]) leavesByDept[item.dept].push(item); allLeaves.push(item); }
 async function fetchDeptLeaves(d) {
   const raw = await (await fetch(API+'?action=getLeaves&compact=1&dept='+encodeURIComponent(d))).json() || [];
@@ -655,13 +708,26 @@ function setMode(mode) {
   document.getElementById('mode-single').className = 'mode-btn'+(mode==='single'?' active':'');
   document.getElementById('mode-multi').className  = 'mode-btn'+(mode==='multi'?' active':'');
   document.getElementById('mode-import').className = 'mode-btn'+(mode==='import'?' active':'');
-  document.getElementById('manual-select-wrap').style.display = mode==='import'?'none':'';
+  document.getElementById('mode-other').className  = 'mode-btn'+(mode==='other'?' active':'');
+  document.getElementById('manual-select-wrap').style.display = (mode==='import'||mode==='other')?'none':'';
   document.getElementById('single-wrap').style.display = mode==='single'?'':'none';
   document.getElementById('multi-wrap').style.display  = mode==='multi'?'':'none';
   document.getElementById('import-wrap').style.display = mode==='import'?'':'none';
   document.getElementById('type-date-wrap').style.display = mode==='import'?'none':'';
   document.getElementById('btn-save').style.display = mode==='import'?'none':'';
   document.getElementById('btn-save-import').style.display = mode==='import'?'':'none';
+  // โหมด "อื่นๆ": ไม่เลือกแผนก — ใช้ปฏิทินรายวันเท่านั้น แล้วคลิกวันที่เพื่อค้นหารายชื่อข้ามแผนก
+  if (mode==='other') {
+    if (!otherPrevDateMode) otherPrevDateMode = dateMode;
+    document.getElementById('date-mode-toggle').style.display = 'none';
+    setDateMode('pick');
+    ensureOtherPool().catch(function(){});
+  } else if (otherPrevDateMode) {
+    const pm = otherPrevDateMode; otherPrevDateMode = '';
+    document.getElementById('date-mode-toggle').style.display = '';
+    closeDayPopup();
+    setDateMode(pm);
+  }
   document.getElementById('check-status').className=''; document.getElementById('check-status').innerHTML='';
   document.getElementById('preview').className='';
   document.getElementById('multi-progress').className='';
@@ -920,15 +986,19 @@ function renderPick() {
   const first=new Date(pickY,pickM,1).getDay(), n=new Date(pickY,pickM+1,0).getDate(), today=todayISO();
   let h=['อา','จ','อ','พ','พฤ','ศ','ส'].map((d,i)=>`<div class="pick-dow${i===0?' sun':''}">${d}</div>`).join('');
   for (let i=0;i<first;i++) h+='<div></div>';
+  const otherM=currentMode==='other', busyMap=otherM?otherBusyMap():null;
   let anyBusy=false;
   for (let d=1; d<=n; d++) {
     const k=isoOf(pickY,pickM,d), cls=['pick-day'];
-    if (pickedDays.has(k)) cls.push('sel');
+    const oc=otherM&&otherDays[k]?otherDays[k].size:0;
+    if (otherM?oc>0:pickedDays.has(k)) cls.push('sel');
     if (k===today) cls.push('today');
     if (checkBusy && findConflicts(name,k,k,type).length) { cls.push('busy'); anyBusy=true; }
-    h+=`<button type="button" class="${cls.join(' ')}" onclick="togglePickDay('${k}')">${d}</button>`;
+    if (otherM && busyMap.has(k)) { cls.push('busy'); anyBusy=true; }
+    h+=`<button type="button" class="${cls.join(' ')}" onclick="${otherM?'openDayPopup':'togglePickDay'}('${k}')">${d}${oc?`<span class="pick-cnt">${oc}</span>`:''}</button>`;
   }
   grid.innerHTML=h;
+  if (otherM) { renderOtherSummary(busyMap); return; }
 
   const sum=document.getElementById('pick-sum'), ranges=groupRanges(pickedDays);
   if (!pickedDays.size) sum.innerHTML='<span class="pick-hint">เลือกเดือน แล้วแตะวันที่ต้องการ (แตะซ้ำเพื่อยกเลิก) · เปลี่ยนเดือนได้ วันที่เลือกไว้ไม่หาย</span>';
@@ -939,6 +1009,7 @@ function renderPick() {
 function onFieldChange() {
   clearTimeout(checkTimer); updatePreviewBasic();
   if (dateMode==='pick') renderPick();
+  if (currentMode==='other') return onOtherChange();
   const ranges=getRanges(), datesOk=ranges.length>0, typeReady=isTypeReady();
   if (currentMode==='single') {
     const name=document.getElementById('f-name').value;
@@ -953,11 +1024,12 @@ function onFieldChange() {
 function parseSlotMinutes(slot) { const [a,b]=slot.split(' - '); const toMin=s=>{ const [h,m]=s.split('.').map(Number); return h*60+m; }; return [toMin(a),toMin(b)]; }
 function slotsOverlap(s1,s2) { const [a1,a2]=parseSlotMinutes(s1),[b1,b2]=parseSlotMinutes(s2); return a1<b2 && a2>b1; }
 // หาว่ารายการเดิมของ "name" รายการไหนชนกับช่วงวันที่/เวลาที่กำลังจะบันทึก (type = ค่าที่ผ่าน typeToSave() แล้ว)
-function findConflicts(name,newFrom,newTo,type) {
+function findConflicts(name,newFrom,newTo,type,dept) {
   const newBase=baseType(type);
   const newTime=(TIME_TYPE_SLOTS[newBase]&&String(type).includes('|'))?type.split('|')[1]:'';
   return allLeaves.filter(r=>{
     if(r.name!==name) return false;
+    if(dept && r.dept && r.dept!==dept) return false;   // โหมด "อื่นๆ" มีหลายแผนก ชื่อซ้ำข้ามแผนกต้องไม่ปนกัน
     if(!r.dateFrom||!r.dateTo) return false;
     if(!(newFrom<=r.dateTo&&newTo>=r.dateFrom)) return false;
     const cBase=baseType(r.leaveType);
@@ -1003,7 +1075,7 @@ function updatePreviewBasic() {
     box.className='show';
   } else { box.className=''; }
 }
-async function doSave() { if (currentMode==='single') await doSaveSingle(); else await doSaveMulti(); }
+async function doSave() { if (currentMode==='single') await doSaveSingle(); else if (currentMode==='other') await doSaveOther(); else await doSaveMulti(); }
 async function doSaveSingle() {
   if (dateMode==='pick') return doSaveSinglePick();
   await loadDeptLeaves([document.getElementById('f-dept').value]);
@@ -1120,6 +1192,187 @@ async function doSaveMultiPick() {
   btn.disabled=false; btn.innerHTML='💾 บันทึกข้อมูล';
   selectedNames=[]; renderSelectedTags();
   renderNameList(); onFieldChange();
+}
+/* ══════════ โหมด "อื่นๆ" : คลิกวันที่ → popup ค้นหารายชื่อ (ข้ามแผนก) → เลือกได้ทีละหลายคน ══════════ */
+let otherPool = [];                 // [{dept,name}] บุคลากรทุกแผนก (index = รหัสบุคคลในโหมดนี้)
+let otherPoolState = 'idle';        // idle | loading | ready | error
+let otherPoolPromise = null;
+let otherDays = {};                 // 'YYYY-MM-DD' → Set ของ index ใน otherPool (แต่ละวันเลือกคนได้ไม่เหมือนกัน)
+let otherPrevDateMode = '';         // โหมดวันที่เดิม (กลับไปใช้เมื่อออกจากโหมดอื่นๆ)
+let dayPopupIso = '';               // วันที่ที่ popup เปิดอยู่ ('' = ปิด)
+
+function ensureOtherPool() {
+  if (otherPoolState==='ready') return Promise.resolve();
+  if (otherPoolState==='loading') return otherPoolPromise;
+  otherPoolState = 'loading'; refreshDayPopupIfOpen();
+  otherPoolPromise = (async function(){
+    try {
+      await ensureFullDeptMap();
+      const order = [...deptListArr]; Object.keys(deptMap).forEach(d=>{ if (!order.includes(d)) order.push(d); });
+      const pool = []; order.forEach(d=>(deptMap[d]||[]).forEach(n=>pool.push({dept:d,name:n})));
+      otherPool = pool; otherPoolState = 'ready';
+    } catch(e) {
+      otherPoolState = 'error'; showToast('❌ โหลดรายชื่อบุคลากรไม่สำเร็จ: '+__why(e),'error');
+    }
+    refreshDayPopupIfOpen();
+  })();
+  return otherPoolPromise;
+}
+function retryOtherPool() { otherPoolState='idle'; ensureOtherPool(); }
+
+function otherDaysOf(id) { return Object.keys(otherDays).filter(d=>otherDays[d].has(id)).sort(); }
+function otherPeopleIds() { const ids=new Set(); Object.keys(otherDays).forEach(d=>otherDays[d].forEach(i=>ids.add(i))); return [...ids].sort((a,b)=>a-b); }
+// วันที่ → Set ของคนที่ซ้ำกับรายการเดิม (ตรวจเมื่อเลือกประเภทแล้วเท่านั้น)
+function otherBusyMap() {
+  const m=new Map(); if (!isTypeReady()) return m;
+  const type=typeToSave();
+  Object.keys(otherDays).forEach(d=>otherDays[d].forEach(id=>{
+    const p=otherPool[id];
+    if (p && findConflicts(p.name,d,d,type,p.dept).length) { if (!m.has(d)) m.set(d,new Set()); m.get(d).add(id); }
+  }));
+  return m;
+}
+function otherConflictList(busyMap) {
+  const per={}; busyMap.forEach((set,d)=>set.forEach(id=>(per[id]=per[id]||[]).push(d)));
+  return Object.keys(per).map(id=>({id:+id,days:per[id].sort()}));
+}
+
+function openDayPopup(iso) {
+  dayPopupIso = iso;
+  document.getElementById('day-title').textContent = '👥 เลือกรายชื่อ · '+thDate(iso);
+  document.getElementById('day-search').value = '';
+  document.getElementById('day-modal').classList.add('show');
+  ensureOtherPool().catch(function(){});
+  renderDaySelected(); renderDayList();
+  setTimeout(function(){ const el=document.getElementById('day-search'); if (el && dayPopupIso) el.focus(); }, 60);
+}
+function closeDayPopup() {
+  dayPopupIso = '';
+  const m=document.getElementById('day-modal'); if (m) m.classList.remove('show');
+}
+function refreshDayPopupIfOpen() { if (dayPopupIso) { renderDaySelected(); renderDayList(); } }
+document.addEventListener('keydown', function(e){ if (e.key==='Escape' && dayPopupIso) closeDayPopup(); });
+
+function renderDaySelected() {
+  const wrap=document.getElementById('day-sel-wrap'); if (!wrap) return;
+  const set=otherDays[dayPopupIso];
+  if (!set || !set.size) { wrap.innerHTML=''; return; }
+  const type=isTypeReady()?typeToSave():'';
+  wrap.innerHTML = '<div class="tags-label">เลือกในวันนี้ '+set.size+' คน</div><div class="selected-tags">'+
+    [...set].sort((a,b)=>a-b).map(id=>{
+      const p=otherPool[id]; if (!p) return '';
+      const bad = type && findConflicts(p.name,dayPopupIso,dayPopupIso,type,p.dept).length>0;
+      return `<span class="sel-tag${bad?' bad':''}">${esc(p.name)} <span style="opacity:.7;font-weight:500">· ${esc(p.dept)}</span>${bad?' ⚠️':''}<span class="rm" onclick="toggleOtherPerson(${id})">×</span></span>`;
+    }).join('')+'</div>';
+}
+function renderDayList() {
+  const wrap=document.getElementById('day-list'), note=document.getElementById('day-note');
+  if (!wrap || !dayPopupIso) return;
+  if (otherPoolState==='idle' || otherPoolState==='loading') { wrap.innerHTML='<div class="name-list-empty">⏳ กำลังโหลดรายชื่อบุคลากรทุกแผนก...</div>'; note.textContent=''; return; }
+  if (otherPoolState==='error') { wrap.innerHTML='<div class="name-list-empty">⚠️ โหลดรายชื่อไม่สำเร็จ <a href="#" onclick="retryOtherPool();return false" style="color:var(--blue);font-weight:700">ลองใหม่</a></div>'; note.textContent=''; return; }
+  const raw=document.getElementById('day-search').value.trim(), q=raw.toLowerCase();
+  const sel=otherDays[dayPopupIso]||new Set();
+  const hits=[]; for (let i=0;i<otherPool.length;i++) { const p=otherPool[i]; if (!q || p.name.toLowerCase().includes(q) || p.dept.toLowerCase().includes(q)) hits.push(i); }
+  const LIM=80, shown=hits.slice(0,LIM), type=isTypeReady()?typeToSave():'';
+  const keep=wrap.scrollTop;
+  if (!shown.length) wrap.innerHTML=`<div class="name-list-empty">— ${raw?'ไม่พบรายชื่อที่ตรงกัน':'ไม่มีรายชื่อบุคลากร'} —</div>`;
+  else wrap.innerHTML = shown.map(i=>{
+    const p=otherPool[i], on=sel.has(i);
+    const bad = type && Object.prototype.hasOwnProperty.call(leavesByDept,p.dept) && findConflicts(p.name,dayPopupIso,dayPopupIso,type,p.dept).length>0;
+    return `<div class="name-item${on?' selected':''}" onclick="toggleOtherPerson(${i})"><div class="chk">${on?'✓':''}</div><span class="oi-name">${raw?highlightMatch(p.name,raw):esc(p.name)}</span>${bad?'<span class="oi-busy">⚠️ ซ้ำ</span>':''}<span class="oi-dept">${esc(p.dept)}</span></div>`;
+  }).join('');
+  wrap.scrollTop=keep;
+  const notes=[];
+  if (hits.length>LIM) notes.push(`แสดง ${LIM} จาก ${hits.length} รายการ — พิมพ์ค้นหาเพื่อเจาะจง`);
+  if (!isTypeReady()) notes.push('เลือกประเภทการจำหน่ายก่อน ระบบจะตรวจวันว่างของแต่ละคนให้อัตโนมัติ');
+  note.textContent=notes.join(' · ');
+}
+function toggleOtherPerson(id) {
+  const iso=dayPopupIso; if (!iso || !otherPool[id]) return;
+  let set=otherDays[iso]; if (!set) set=otherDays[iso]=new Set();
+  if (set.has(id)) set.delete(id); else { set.add(id); loadDeptLeaves([otherPool[id].dept]); }
+  if (!set.size) delete otherDays[iso];
+  renderDaySelected(); renderDayList(); onFieldChange();
+}
+function clearDay() { if (dayPopupIso) { delete otherDays[dayPopupIso]; renderDaySelected(); renderDayList(); onFieldChange(); } }
+function removeOtherPerson(id) { Object.keys(otherDays).forEach(d=>{ otherDays[d].delete(id); if (!otherDays[d].size) delete otherDays[d]; }); onFieldChange(); }
+function clearOtherAll() { otherDays={}; onFieldChange(); }
+
+function renderOtherSummary(busyMap) {
+  const sum=document.getElementById('pick-sum'), ids=otherPeopleIds();
+  if (!ids.length) { sum.innerHTML='<span class="pick-hint">เลือกเดือน แล้วแตะที่วันที่ → ค้นหาชื่อ (ข้ามทุกแผนก) แล้วติ๊กเลือกได้ทีละหลายคน · แต่ละวันเลือกรายชื่อไม่เหมือนกันได้</span>'; return; }
+  const badBy={}; otherConflictList(busyMap).forEach(b=>badBy[b.id]=b.days);
+  const days=Object.keys(otherDays).length;
+  const items=ids.reduce((n,id)=>n+groupRanges(otherDaysOf(id)).length,0);
+  let h=`<div><b>เลือกแล้ว ${ids.length} คน</b> · ${days} วัน · บันทึกเป็น ${items} รายการ</div><div class="oth-list">`;
+  ids.forEach(id=>{
+    const p=otherPool[id]; if (!p) return;
+    const mine=otherDaysOf(id), bad=badBy[id];
+    h+=`<div class="oth-row${bad?' bad':''}"><div class="oth-main"><div class="oth-who">${esc(p.name)}<span class="oth-dept">${esc(p.dept)}</span></div><div class="oth-days">${esc(daysLabel(mine))}</div>${bad?`<div class="oth-bad">⚠️ ซ้ำกับรายการเดิม: ${esc(daysLabel(bad))}</div>`:''}</div><span class="oth-rm" onclick="removeOtherPerson(${id})" title="เอาออก">×</span></div>`;
+  });
+  h+='</div><button type="button" class="pick-clear" onclick="clearOtherAll()">ล้างที่เลือกทั้งหมด</button>';
+  if (busyMap.size) h+='<div class="pick-legend">กรอบแดง = วันที่มีคนซ้ำกับรายการเดิม (แตะวันที่นั้นเพื่อเอาชื่อออก)</div>';
+  sum.innerHTML=h;
+}
+function onOtherChange() {
+  const ids=otherPeopleIds(), btn=document.getElementById('btn-save');
+  if (!ids.length || !isTypeReady()) { btn.disabled=true; setCheckStatus('',''); return; }
+  btn.disabled=true; setCheckStatus('checking','⏳ กำลังตรวจสอบวันที่ว่าง...');
+  checkTimer=setTimeout(async function(){
+    await loadDeptLeaves(ids.map(i=>otherPool[i].dept));
+    if (currentMode==='other') checkOther();
+  },300);
+}
+function checkOther() {
+  const ids=otherPeopleIds(), btn=document.getElementById('btn-save');
+  if (!ids.length || !isTypeReady()) { btn.disabled=true; setCheckStatus('',''); return; }
+  // ประวัติของบางแผนกยังโหลดไม่เสร็จ → รอรอบตรวจถัดไป (จะถูกเรียกอีกเมื่อโหลดเสร็จ)
+  if (!ids.every(i=>Object.prototype.hasOwnProperty.call(leavesByDept, otherPool[i].dept))) return;
+  const bad=otherConflictList(otherBusyMap());
+  if (bad.length) {
+    const lines=bad.slice(0,10).map(b=>{ const p=otherPool[b.id]; return `• ${esc(p.name)} (${esc(p.dept)}): ${esc(daysLabel(b.days))}`; });
+    if (bad.length>10) lines.push(`… และอีก ${bad.length-10} คน`);
+    setCheckStatus('err','⚠️ วันที่/เวลาซ้ำกับรายการที่มีอยู่:\n'+lines.join('\n')+'\nกรุณาเอาชื่อออกจากวันที่ซ้ำ (กรอบแดงในปฏิทิน)');
+    btn.disabled=true;
+  } else {
+    const items=ids.reduce((n,id)=>n+groupRanges(otherDaysOf(id)).length,0);
+    setCheckStatus('ok',`✅ วันที่ว่างทุกคน สามารถบันทึกได้ · ${ids.length} คน ${items} รายการ`);
+    btn.disabled=false;
+  }
+}
+async function doSaveOther() {
+  const ids=otherPeopleIds(); if (!ids.length || !isTypeReady()) return;
+  const type=typeToSave();
+  await loadDeptLeaves(ids.map(i=>otherPool[i].dept));
+  const bad=otherConflictList(otherBusyMap());
+  if (bad.length) {
+    document.getElementById('modal-msg').innerText=bad.slice(0,8).map(b=>`• ${otherPool[b.id].name} (${otherPool[b.id].dept}): ${daysLabel(b.days)}`).join('\n')+'\n\nมีรายการที่วันที่ซ้ำกันอยู่แล้ว';
+    document.getElementById('modal').classList.add('show'); return;
+  }
+  const btn=document.getElementById('btn-save'); btn.disabled=true; btn.innerHTML='⏳ กำลังบันทึก...';
+  const prog=document.getElementById('multi-progress'); prog.innerHTML=`<b>กำลังบันทึก ${ids.length} คน...</b><br>`; prog.className='show';
+  const items=[], owner=[];
+  ids.forEach(id=>{ const p=otherPool[id]; groupRanges(otherDaysOf(id)).forEach(r=>{ items.push({dept:p.dept,name:p.name,leaveType:type,dateFrom:r.from,dateTo:r.to}); owner.push(id); }); });
+  const results=await postSaveItems(items);
+  const per={}; ids.forEach(id=>per[id]={ok:0,total:0,msg:''});
+  items.forEach((it,i)=>{
+    const pp=per[owner[i]], r=results[i]||{ok:false,message:'ไม่สำเร็จ'}; pp.total++;
+    if (r.ok) {
+      pp.ok++; addLeaveLocal({name:it.name,dept:it.dept,leaveType:it.leaveType,dateFrom:it.dateFrom,dateTo:it.dateTo});
+      for (let d=it.dateFrom; d<=it.dateTo; d=nextDay(d)) if (otherDays[d]) { otherDays[d].delete(owner[i]); if (!otherDays[d].size) delete otherDays[d]; }   // เอาวันที่บันทึกแล้วออก เหลือเฉพาะที่ยังไม่สำเร็จ
+    } else if (!pp.msg) pp.msg=r.message||'ไม่สำเร็จ';
+  });
+  let okCount=0;
+  ids.forEach(id=>{
+    const p=otherPool[id], pp=per[id];
+    if (pp.total>0 && pp.ok===pp.total) { okCount++; prog.innerHTML+=`<div class="prog-item ok">✅ ${esc(p.name)} <span style="opacity:.7">(${esc(p.dept)})</span></div>`; }
+    else prog.innerHTML+=`<div class="prog-item err">❌ ${esc(p.name)} (${esc(p.dept)}) — ${esc((pp.msg||'ไม่สำเร็จ').split('\n')[0])} (สำเร็จ ${pp.ok}/${pp.total} รายการ)</div>`;
+  });
+  if (window.DataCache) DataCache.invalidate();
+  prog.innerHTML+=`<br><b>เสร็จสิ้น: บันทึกสำเร็จ ${okCount}/${ids.length} คน</b>`;
+  showToast(`✅ บันทึกสำเร็จ ${okCount}/${ids.length} คน`, okCount===ids.length?'success':'error');
+  btn.innerHTML='💾 บันทึกข้อมูล';
+  onFieldChange();
 }
 /* ══════════ นำเข้าข้อมูลจาก Excel ══════════ */
 function downloadImportTemplate() {
@@ -1282,7 +1535,7 @@ async function doSaveImport() {
 }
 
 function resetForm(keepDept) {
-  selectedNames=[];
+  selectedNames=[]; otherDays={}; closeDayPopup();
   if (!keepDept) {
     document.getElementById('f-dept').value=''; document.getElementById('f-dept-input').value='';
     document.getElementById('f-name').value=''; document.getElementById('f-name-input').value='';
