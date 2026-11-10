@@ -91,11 +91,22 @@ select:focus,input:focus{border-color:rgba(59,124,244,.5);background:#fff;
   background:none;border:none;color:var(--text3);cursor:pointer;font-size:14px;padding:0}
 .people-dropdown{position:absolute;top:calc(100% + 3px);left:0;right:0;z-index:100;
   background:var(--surface);border:1.5px solid var(--border);border-radius:9px;
-  box-shadow:0 4px 18px rgba(26,35,64,.12);max-height:200px;overflow-y:auto;display:none}
+  box-shadow:0 4px 18px rgba(26,35,64,.12);max-height:300px;overflow-y:auto;display:none}
 .people-dropdown.show{display:block}
 .pd-item{padding:9px 13px;cursor:pointer;font-size:.88em;transition:background .12s}
 .pd-item:hover{background:var(--bg)}
-.pd-item.selected{color:var(--text3);font-style:italic}
+.pd-item.selected{color:var(--blue);font-style:normal;background:rgba(59,124,244,.07)}
+.pd-item{display:flex;align-items:center;gap:9px}
+.pd-chk{width:16px;height:16px;border-radius:4px;border:1.5px solid var(--border);flex:none;display:flex;
+  align-items:center;justify-content:center;font-size:10px;font-style:normal;color:#fff}
+.pd-item.selected .pd-chk{background:var(--blue);border-color:var(--blue)}
+.pd-name{flex:1;min-width:0}
+.pd-name mark{background:rgba(59,124,244,.18);color:var(--blue);border-radius:2px}
+.pd-all{padding:9px 13px;cursor:pointer;font-size:.82em;font-weight:700;color:var(--blue);
+  border-bottom:1px solid var(--border);position:sticky;top:0;background:var(--surface);z-index:1}
+.pd-all:hover{background:var(--bg)}
+.pd-more{padding:8px 13px;font-size:.74em;color:var(--text3)}
+.person-tag .ptd{font-weight:500;opacity:.7;font-size:.9em}
 .tags-wrap{display:flex;flex-wrap:wrap;gap:5px;min-height:24px}
 .person-tag{display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:20px;
   background:rgba(59,124,244,.1);border:1px solid rgba(59,124,244,.3);
@@ -386,20 +397,20 @@ tbody td{padding:8px 12px;color:var(--text);vertical-align:middle}
     </div>
 
     <div class="filter-section">
-      <div class="section-lbl">👤 เลือกรายชื่อ (ไม่ระบุ = ทุกคน)</div>
+      <div class="section-lbl">👤 เลือกรายชื่อ <span style="color:var(--text3);font-weight:400;font-size:.9em">(เลือกได้หลายคน ข้ามแผนกได้ — ไม่ต้องเลือกแผนก ระบบจับคู่แผนกให้เอง)</span></div>
       <div class="people-wrap">
         <div class="people-search-row">
           <div class="people-input-wrap" style="position:relative">
-            <input type="text" id="people-input" placeholder="พิมพ์ชื่อเพื่อค้นหา..." autocomplete="off"
-              oninput="onPeopleInput()" onkeydown="onPeopleKey(event)" onfocus="showDrop()">
+            <input type="text" id="people-input" placeholder="พิมพ์ชื่อ หรือ ชื่อแผนก เพื่อค้นหา แล้วติ๊กเลือกได้หลายคน..." autocomplete="off"
+              oninput="onPeopleInput()" onkeydown="onPeopleKey(event)" onfocus="showDrop()" onclick="showDrop()">
             <button class="people-clear-input" onclick="clearPeopleInput()" title="ล้าง">✕</button>
             <div class="people-dropdown" id="people-dropdown"></div>
           </div>
           <button class="btn btn-ghost" onclick="clearPeople()" style="flex:0;white-space:nowrap">ล้างรายชื่อ</button>
         </div>
         <div class="tags-wrap" id="people-tags"></div>
-        <div class="people-hint" id="people-hint">ยังไม่ได้เลือก — จะแสดงทุกคนในแผนกที่เลือก</div>
-        <div class="people-status pst-empty" id="people-status">⏳ กด "แสดงรายงาน" เพื่อโหลดข้อมูลก่อนค้นหาชื่อ</div>
+        <div class="people-hint" id="people-hint">ยังไม่ได้เลือก — จะแสดงทุกคนในแผนกที่เลือก (ถ้าเลือกรายชื่อ ระบบจะไม่ใช้ตัวกรองแผนก)</div>
+        <div class="people-status pst-empty" id="people-status">⏳ กำลังโหลดรายชื่อบุคลากร...</div>
       </div>
     </div>
 
@@ -554,55 +565,94 @@ function setMode(mode){
 }
 
 /* ── People picker ── */
-function getAllNames(){
-  return [...new Set(allData.map(r=>r.name).filter(Boolean))].sort();
-}
-function onPeopleInput(){
-  const q=(document.getElementById('people-input').value||'').trim().toLowerCase();
-  if(!q){hideDrop();return;}
-  if(!dataLoaded){
-    const dd=document.getElementById('people-dropdown');
-    dd.innerHTML='<div class="pd-item" style="color:var(--blue)"><span style="font-size:11px">⚠️</span> กด "แสดงรายงาน" เพื่อโหลดข้อมูลก่อน จึงจะค้นหาชื่อได้</div>';
-    dd.classList.add('show');return;
+let peoplePool = [];            // [{dept,name}] บุคลากรทุกแผนก (ดึงจากรายชื่อแผนก ไม่ต้องรอโหลดประวัติการลา)
+let peoplePoolState = 'idle';   // idle | loading | ready | error
+let pdShown = [];               // รายการที่แสดงใน dropdown ตอนนี้ (อ้างด้วย index)
+let pdHits = [];                // ผลค้นหาทั้งหมด (ใช้กับ "เลือกทั้งหมดที่พบ")
+const pKey = p => (p.dept||'')+'\u0001'+(p.name||'');
+async function loadPeoplePool(){
+  if(peoplePoolState==='loading'||peoplePoolState==='ready') return;
+  peoplePoolState='loading'; setPeopleStatus('loading','กำลังโหลดรายชื่อบุคลากร...');
+  try{
+    const m = window.DataCache ? await DataCache.getDepts() : await fetch(API+'?action=getDepts').then(r=>r.json());
+    const pool=[]; Object.keys(m||{}).sort((x,y)=>x.localeCompare(y,'th')).forEach(d=>(m[d]||[]).forEach(n=>pool.push({dept:d,name:n})));
+    peoplePool=pool; peoplePoolState='ready';
+    setPeopleStatus('ready',`✅ พร้อมค้นหา — มีรายชื่อ ${pool.length} คน`);
+  }catch(e){
+    peoplePoolState='error'; setPeopleStatus('empty','⚠️ โหลดรายชื่อไม่สำเร็จ — คลิกช่องค้นหาเพื่อลองใหม่');
   }
-  const names = getAllNames().filter(n=>n.toLowerCase().includes(q)).slice(0,20);
-  const dd = document.getElementById('people-dropdown');
-  if(!names.length){dd.innerHTML='<div class="pd-item" style="color:var(--text3)">ไม่พบรายชื่อ</div>';dd.classList.add('show');return;}
-  dd.innerHTML = names.map(n=>{
-    const sel = selectedPeople.includes(n);
-    return `<div class="pd-item${sel?' selected':''}" onclick="addPerson('${n.replace(/'/g,"\\'")}')">
-      ${sel?'✓ ':''}${esc(n)}
-    </div>`;
+  if(document.getElementById('people-dropdown').classList.contains('show')) onPeopleInput();
+}
+// ถ้าโหลดรายชื่อแผนกไม่ได้ ใช้ชื่อ+แผนกจากประวัติการลาที่โหลดแล้วแทน
+function getPool(){
+  if(peoplePool.length) return peoplePool;
+  const seen=new Set(), out=[];
+  allData.forEach(r=>{ if(!r.name) return; const k=pKey(r); if(!seen.has(k)){ seen.add(k); out.push({dept:r.dept||'',name:r.name}); } });
+  return out.sort((a,b)=>(a.dept).localeCompare(b.dept,'th')||a.name.localeCompare(b.name,'th'));
+}
+function hlName(text,raw){
+  if(!raw) return esc(text);
+  const i=text.toLowerCase().indexOf(raw.toLowerCase());
+  if(i<0) return esc(text);
+  return esc(text.slice(0,i))+'<mark>'+esc(text.slice(i,i+raw.length))+'</mark>'+esc(text.slice(i+raw.length));
+}
+function isPicked(p){ const k=pKey(p); return selectedPeople.some(x=>pKey(x)===k); }
+function onPeopleInput(){
+  const input=document.getElementById('people-input'), dd=document.getElementById('people-dropdown');
+  const raw=(input.value||'').trim(), q=raw.toLowerCase();
+  const pool=getPool();
+  if(!pool.length){
+    if(peoplePoolState==='error'){ loadPeoplePool(); }
+    dd.innerHTML='<div class="pd-more" style="color:var(--blue)">'+(peoplePoolState==='error'?'⚠️ โหลดรายชื่อไม่สำเร็จ กำลังลองใหม่...':'⏳ กำลังโหลดรายชื่อบุคลากร...')+'</div>';
+    dd.classList.add('show'); return;
+  }
+  pdHits=pool.filter(p=>!q||p.name.toLowerCase().includes(q)||p.dept.toLowerCase().includes(q));
+  const LIM=60; pdShown=pdHits.slice(0,LIM);
+  const keep=dd.scrollTop;
+  if(!pdHits.length){ dd.innerHTML='<div class="pd-more">ไม่พบรายชื่อ</div>'; dd.classList.add('show'); return; }
+  let h='';
+  if(q && pdHits.length>1){
+    const all=pdHits.every(isPicked);
+    h+=`<div class="pd-all" onmousedown="event.preventDefault()" onclick="event.stopPropagation();toggleAllHits()">${all?'☑ ยกเลิกทั้งหมดที่พบ':'☐ เลือกทั้งหมดที่พบ'} (${pdHits.length} คน)</div>`;
+  }
+  h+=pdShown.map((p,i)=>{
+    const sel=isPicked(p);
+    return `<div class="pd-item${sel?' selected':''}" onmousedown="event.preventDefault()" onclick="event.stopPropagation();togglePerson(${i})"><span class="pd-chk">${sel?'✓':''}</span><span class="pd-name">${hlName(p.name,raw)}</span><span class="dept-tag">${esc(p.dept||'-')}</span></div>`;
   }).join('');
-  dd.classList.add('show');
+  if(pdHits.length>LIM) h+=`<div class="pd-more">แสดง ${LIM} จาก ${pdHits.length} คน — พิมพ์ค้นหาเพิ่มเพื่อเจาะจง (หรือกด "เลือกทั้งหมดที่พบ")</div>`;
+  dd.innerHTML=h; dd.classList.add('show'); dd.scrollTop=keep;
 }
-function showDrop(){if(document.getElementById('people-input').value.trim()) onPeopleInput();}
+function showDrop(){ onPeopleInput(); }
 function hideDrop(){document.getElementById('people-dropdown').classList.remove('show');}
-function addPerson(name){
-  if(!selectedPeople.includes(name)) selectedPeople.push(name);
-  renderTags();
-  document.getElementById('people-input').value='';
-  hideDrop();
+function togglePerson(i){
+  const p=pdShown[i]; if(!p) return;
+  const k=pKey(p), idx=selectedPeople.findIndex(x=>pKey(x)===k);
+  if(idx>-1) selectedPeople.splice(idx,1); else selectedPeople.push({dept:p.dept,name:p.name});
+  renderTags(); onPeopleInput();      // dropdown เปิดค้างไว้ เลือกต่อได้เรื่อยๆ
 }
-function removePerson(name){
-  selectedPeople=selectedPeople.filter(n=>n!==name);
-  renderTags();
+function toggleAllHits(){
+  const all=pdHits.every(isPicked);
+  if(all){ const rm=new Set(pdHits.map(pKey)); selectedPeople=selectedPeople.filter(x=>!rm.has(pKey(x))); }
+  else pdHits.forEach(p=>{ if(!isPicked(p)) selectedPeople.push({dept:p.dept,name:p.name}); });
+  renderTags(); onPeopleInput();
 }
+function removePersonAt(i){ selectedPeople.splice(i,1); renderTags(); if(document.getElementById('people-dropdown').classList.contains('show')) onPeopleInput(); }
 function renderTags(){
   const wrap=document.getElementById('people-tags');
   const hint=document.getElementById('people-hint');
   if(!selectedPeople.length){
     wrap.innerHTML='';
-    hint.textContent='ยังไม่ได้เลือก — จะแสดงทุกคนในแผนกที่เลือก';
+    hint.textContent='ยังไม่ได้เลือก — จะแสดงทุกคนในแผนกที่เลือก (ถ้าเลือกรายชื่อ ระบบจะไม่ใช้ตัวกรองแผนก)';
     return;
   }
-  wrap.innerHTML=selectedPeople.map(n=>
-    `<span class="person-tag">${esc(n)}<button onclick="removePerson('${n.replace(/'/g,"\\'")}')">✕</button></span>`
+  wrap.innerHTML=selectedPeople.map((p,i)=>
+    `<span class="person-tag">${esc(p.name)} <span class="ptd">· ${esc(p.dept||'-')}</span><button onclick="removePersonAt(${i})">✕</button></span>`
   ).join('');
-  hint.textContent=`เลือกแล้ว ${selectedPeople.length} คน`;
+  const nd=new Set(selectedPeople.map(p=>p.dept)).size;
+  hint.textContent=`เลือกแล้ว ${selectedPeople.length} คน จาก ${nd} แผนก — ระบบจับคู่แผนกให้อัตโนมัติ (ไม่ใช้ตัวกรองแผนก)`;
 }
 function clearPeopleInput(){document.getElementById('people-input').value='';hideDrop();}
-function clearPeople(){selectedPeople=[];renderTags();}
+function clearPeople(){selectedPeople=[];renderTags(); if(document.getElementById('people-dropdown').classList.contains('show')) onPeopleInput();}
 function onPeopleKey(e){if(e.key==='Escape') hideDrop();}
 document.addEventListener('click',e=>{
   if(!e.target.closest('.people-input-wrap')) hideDrop();
@@ -651,6 +701,7 @@ window.onload = async function(){ var __hid=false; var __hideOnce=function(){if(
   };
   await __loadDepts();
   __hideOnce(); // แผนกโหลดเสร็จแล้ว (หรือพัง) — ซ่อน loader ทันที ไม่ต้องรอส่วนอื่น
+  loadPeoplePool();   // โหลดรายชื่อบุคลากรทุกแผนกเบื้องหลัง ให้ค้นหา/เลือกหลายคนได้ทันทีโดยไม่ต้องเลือกแผนก
   // อ่าน mode จาก URL param (?mode=grouped)
   const urlMode = new URLSearchParams(window.location.search).get('mode');
   if(urlMode === 'grouped') setReportMode('grouped');
@@ -678,7 +729,7 @@ window.onload = async function(){ var __hid=false; var __hideOnce=function(){if(
       const obj=JSON.parse(cached);
       if(Date.now()-obj.ts < 3*60*1000){
         allData=obj.data||[]; dataLoaded=true;
-        setPeopleStatus('ready',`✅ มีข้อมูลใน cache — พร้อมค้นหา ${allData.length} รายการ`);
+        if(peoplePoolState!=='ready') setPeopleStatus('ready',`✅ มีข้อมูลใน cache — พร้อมค้นหา ${allData.length} รายการ`);
       }
     }
   }catch(e){}
@@ -807,7 +858,7 @@ async function loadData(force){
     }
 
     updateProgress(100,'✅ โหลดสำเร็จ '+allData.length+' รายการ');
-    setPeopleStatus('ready',`✅ พร้อมค้นหา — มีข้อมูล ${allData.length} รายการ`);
+    setPeopleStatus('ready', peoplePoolState==='ready' ? `✅ พร้อมค้นหา — มีรายชื่อ ${peoplePool.length} คน · ข้อมูลการจำหน่าย ${allData.length} รายการ` : `✅ พร้อมค้นหา — มีข้อมูล ${allData.length} รายการ`);
     await new Promise(r=>setTimeout(r,0));
     renderReport();
   }catch(e){
@@ -843,12 +894,13 @@ function filterRows(){
   const dateFrom=document.getElementById('f-date-from').value;
   const dateTo=document.getElementById('f-date-to').value;
   const selTypes=getSelectedTypes();
+  const selKeys=selectedPeople.length?new Set(selectedPeople.map(pKey)):null, selNames=new Set(selectedPeople.map(p=>p.name));
 
   return allData.filter(r=>{
     // แผนก (ถ้ามีรายชื่อที่เลือกไว้ ข้ามตัวกรองแผนก)
-    if(!selectedPeople.length && deptFilter && r.dept!==deptFilter) return false;
-    // รายชื่อ
-    if(selectedPeople.length && !selectedPeople.includes(r.name)) return false;
+    // รายชื่อที่เลือก → จับคู่ แผนก+ชื่อ อัตโนมัติ (ข้ามตัวกรองแผนก)
+    if(selKeys){ if(!selKeys.has(pKey(r)) && !(!r.dept && selNames.has(r.name))) return false; }
+    else if(deptFilter && r.dept!==deptFilter) return false;
     // ประเภท
     if(!selTypes.includes(baseType(r.leaveType))) return false;
     // ช่วงเวลา
@@ -1003,7 +1055,7 @@ function renderReport(){
 
   // subtitle
   let subtitle='';
-  if(selectedPeople.length) subtitle+=`รายชื่อที่เลือก: ${selectedPeople.join(', ')}`;
+  if(selectedPeople.length) subtitle+= selectedPeople.length<=5 ? `รายชื่อที่เลือก: ${selectedPeople.map(p=>p.name).join(', ')}` : `รายชื่อที่เลือก ${selectedPeople.length} คน จาก ${new Set(selectedPeople.map(p=>p.dept)).size} แผนก`;
   else if(dept&&dept!=='ALL') subtitle+=`แผนก: ${dept}`;
   else if(dept==='ALL') subtitle+='ทุกแผนก';
   if(currentMode==='month'&&month) subtitle+=(subtitle?' | ':'')+`เดือน: ${TH_M_FULL[+month]}${year?' '+(+year+543):''}`;
@@ -1038,7 +1090,8 @@ function renderReport(){
     html+='<div class="empty-state"><div class="ei">📭</div><p>ไม่พบข้อมูลที่ตรงกับเงื่อนไข</p></div>';
   } else if(reportMode === 'normal'){
     // ══ โหมดปกติ: แสดงทุกรายการ ══
-    const sorted = [...rows].sort((a,b)=>(a.name||'').localeCompare(b.name||'','th'));
+    const __md = new Set(rows.map(r=>r.dept||'')).size>1;
+    const sorted = [...rows].sort((a,b)=>(__md?(a.dept||'').localeCompare(b.dept||'','th'):0)||(a.name||'').localeCompare(b.name||'','th'));
     // ตรวจว่ามีหลายแผนกไหม
     const uniqueDepts = [...new Set(sorted.map(r=>r.dept).filter(Boolean))];
     const multiDept   = uniqueDepts.length > 1;
@@ -1095,7 +1148,7 @@ function renderReport(){
     // ── จัดกลุ่ม: ชื่อ + ประเภท → รวม range วันทั้งหมด ──
     const grouped = []; // [{name, dept, leaveType, dates:[], totalDays}]
     rows.forEach(r => {
-      const key = (r.name||'') + '||' + (r.leaveType||'');
+      const key = (r.dept||'') + '||' + (r.name||'') + '||' + (r.leaveType||'');
       let grp = grouped.find(g => g.key === key);
       if(!grp){
         grp = {key, name:r.name||'-', dept:r.dept||'-', leaveType:r.leaveType||'-', ranges:[], totalDays:0};
@@ -1136,7 +1189,8 @@ function renderReport(){
     }
 
     // sort: name asc, then leaveType
-    grouped.sort((a,b)=>a.name.localeCompare(b.name,'th')||a.leaveType.localeCompare(b.leaveType,'th'));
+    const __gmd = new Set(grouped.map(g=>g.dept)).size>1;
+    grouped.sort((a,b)=>(__gmd?a.dept.localeCompare(b.dept,'th'):0)||a.name.localeCompare(b.name,'th')||a.leaveType.localeCompare(b.leaveType,'th'));
 
     // ตรวจหลายแผนก/ประเภทในโหมด grouped
     const gUniqueDepts = [...new Set(grouped.map(g=>g.dept).filter(Boolean))];
@@ -1270,17 +1324,19 @@ function doExportExcel(rows){
     // re-group
     const exGrp=[];
     rows.forEach(r=>{
-      const key=(r.name||'')+'||'+(r.leaveType||'');
+      const key=(r.dept||'')+'||'+(r.name||'')+'||'+(r.leaveType||'');
       let g=exGrp.find(x=>x.key===key);
       if(!g){g={key,name:r.name||'-',dept:r.dept||'-',leaveType:r.leaveType||'-',ranges:[]};exGrp.push(g);}
       g.ranges.push({from:toISO(r.dateFrom),to:toISO(r.dateTo||r.dateFrom)});
     });
-    exGrp.sort((a,b)=>a.name.localeCompare(b.name,'th')||a.leaveType.localeCompare(b.leaveType,'th'));
+    const __emd=new Set(exGrp.map(g=>g.dept)).size>1;
+    exGrp.sort((a,b)=>(__emd?a.dept.localeCompare(b.dept,'th'):0)||a.name.localeCompare(b.name,'th')||a.leaveType.localeCompare(b.leaveType,'th'));
     function exExp(ranges){const set=new Set();ranges.forEach(({from,to})=>{if(!from)return;let cur=new Date(from);const end=new Date(to||from);while(cur<=end){set.add(cur.toISOString().slice(0,10));cur.setDate(cur.getDate()+1);}});return[...set].sort();}
     function exFmt(dates){if(!dates.length)return'-';const nums=dates.map(d=>+d.slice(8,10));const parts=[];let s=nums[0],p=nums[0];for(let i=1;i<nums.length;i++){if(nums[i]===p+1){p=nums[i];}else{parts.push(s===p?`${s}`:`${s}–${p}`);s=p=nums[i];}}parts.push(s===p?`${s}`:`${s}–${p}`);const THS=['','ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];const m=+dates[0].slice(5,7),y=+dates[0].slice(0,4);return`วันที่ ${parts.join(', ')} ${THS[m]} ${y+543}`;}
     data=exGrp.map((g,i)=>[i+1,g.name,g.dept,baseType(g.leaveType), ...(hasRoyalEx?[timeOfType(g.leaveType)||'-']:[]), exFmt(exExp(g.ranges)),exExp(g.ranges).length+' วัน']);
   } else {
-    const sorted=[...rows].sort((a,b)=>(a.name||'').localeCompare(b.name||'','th'));
+    const __emd2=new Set(rows.map(r=>r.dept||'')).size>1;
+    const sorted=[...rows].sort((a,b)=>(__emd2?(a.dept||'').localeCompare(b.dept||'','th'):0)||(a.name||'').localeCompare(b.name||'','th'));
     data=sorted.map((r,i)=>[i+1,r.name||'-',r.dept||'-',baseType(r.leaveType)||'-', ...(hasRoyalEx?[timeOfType(r.leaveType)||'-']:[]), thDate(r.dateFrom),thDate(r.dateTo),dayCount(r.dateFrom,r.dateTo)+' วัน']);
   }
 
@@ -1289,7 +1345,8 @@ function doExportExcel(rows){
     [unitName||'ระบบบันทึกการจำหน่าย'],
     ['รายงานสถานะการจำหน่ายกำลังพล'],
   ];
-  if(dept) titleRows.push([`แผนก: ${dept==='ALL'?'ทุกแผนก':dept}`]);
+  if(selectedPeople.length) titleRows.push([`รายชื่อที่เลือก ${selectedPeople.length} คน จาก ${new Set(selectedPeople.map(p=>p.dept)).size} แผนก`]);
+  else if(dept) titleRows.push([`แผนก: ${dept==='ALL'?'ทุกแผนก':dept}`]);
   if(currentMode==='month'&&month) titleRows.push([`เดือน: ${TH_M_FULL[+month]}${year?' '+(+year+543):''}`]);
   if(currentMode==='range'&&(dateFrom||dateTo)) titleRows.push([`ช่วง: ${thDate(dateFrom)} – ${thDate(dateTo)}`]);
   if(pill117Str) titleRows.push([pill117Str]);
@@ -1334,7 +1391,8 @@ function doExportExcel(rows){
 
   // filename
   let fname='รายงานจำหน่าย';
-  if(dept&&dept!=='ALL') fname+=`_${dept}`;
+  if(selectedPeople.length) fname+=`_${selectedPeople.length}คน`;
+  else if(dept&&dept!=='ALL') fname+=`_${dept}`;
   if(currentMode==='month'&&month) fname+=`_${TH_M_FULL[+month]}${year?'_'+(+year+543):''}`;
   else if(currentMode==='range'&&dateFrom) fname+=`_${dateFrom}`;
   XLSX.writeFile(wb,`${fname}.xlsx`);
