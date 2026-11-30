@@ -903,31 +903,59 @@ function filterRows(){
     else if(deptFilter && r.dept!==deptFilter) return false;
     // ประเภท
     if(!selTypes.includes(baseType(r.leaveType))) return false;
-    // ช่วงเวลา
-    const rFrom=toISO(r.dateFrom), rTo=toISO(r.dateTo||r.dateFrom);
-    if(currentMode==='month' && (month||year)){
-      if(!rFrom) return false;
-      if(year){
-        let rs,re;
-        if(month){const last=new Date(+year,+month,0).getDate();rs=`${year}-${month}-01`;re=`${year}-${month}-${String(last).padStart(2,'0')}`;}
-        else{rs=`${year}-01-01`;re=`${year}-12-31`;}
-        if(rFrom>re||rTo<rs) return false;
-      }else{
-        let found=false;
-        for(let y=+rFrom.slice(0,4);y<=+rTo.slice(0,4);y++){
-          const last=new Date(y,+month,0).getDate();
-          const rs=`${y}-${month}-01`,re=`${y}-${month}-${String(last).padStart(2,'0')}`;
-          if(!(rFrom>re||rTo<rs)){found=true;break;}
-        }
-        if(!found) return false;
+    return true;
+  }).flatMap(r=>clipRowToPeriod(r,{month,year,dateFrom,dateTo}));
+}
+
+/* จัดรูปแบบรายการวันที่ (YYYY-MM-DD[]) แยกตามเดือน/ปี เช่น "วันที่ 30, 31 ส.ค. 2569 | วันที่ 1, 2 ก.ย. 2569"
+   compress=true → รวมวันติดกันเป็น 1–5 */
+function fmtDatesByMonth(dates,compress){
+  if(!dates.length) return '-';
+  const THS=['','ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
+  const byM=new Map();
+  dates.forEach(d=>{const k=d.slice(0,7);if(!byM.has(k))byM.set(k,[]);byM.get(k).push(+d.slice(8,10));});
+  return [...byM.entries()].map(([k,nums])=>{
+    let txt;
+    if(compress){
+      const parts=[];let st=nums[0],pv=nums[0];
+      for(let i=1;i<nums.length;i++){if(nums[i]===pv+1){pv=nums[i];}else{parts.push(st===pv?`${st}`:`${st}–${pv}`);st=pv=nums[i];}}
+      parts.push(st===pv?`${st}`:`${st}–${pv}`);
+      txt=parts.join(', ');
+    }else txt=nums.join(', ');
+    return `วันที่ ${txt} ${THS[+k.slice(5,7)]} ${+k.slice(0,4)+543}`;
+  }).join(' | ');
+}
+
+/* ตัดช่วงวันที่ของแต่ละรายการให้เหลือเฉพาะส่วนที่อยู่ในช่วงเวลาที่เลือก
+   เช่น จำหน่าย 1 มิ.ย.–30 ก.ย. เลือกช่วง 18–20 ส.ค. → แสดงเฉพาะ 18–20 ส.ค. (3 วัน)
+   คืนค่าเป็น array (ปกติ 1 แถว; กรณีเลือกเดือนโดยไม่เลือกปี อาจแตกเป็นหลายแถวตามปี) */
+function clipRowToPeriod(r,{month,year,dateFrom,dateTo}){
+  const rFrom=toISO(r.dateFrom), rTo=toISO(r.dateTo||r.dateFrom);
+  let windows=null; // [[start,end], ...]
+  if(currentMode==='month' && (month||year)){
+    if(!rFrom) return [];
+    if(year){
+      if(month){const last=new Date(+year,+month,0).getDate();windows=[[`${year}-${month}-01`,`${year}-${month}-${String(last).padStart(2,'0')}`]];}
+      else windows=[[`${year}-01-01`,`${year}-12-31`]];
+    }else{
+      windows=[];
+      for(let y=+rFrom.slice(0,4);y<=+rTo.slice(0,4);y++){
+        const last=new Date(y,+month,0).getDate();
+        windows.push([`${y}-${month}-01`,`${y}-${month}-${String(last).padStart(2,'0')}`]);
       }
     }
-    if(currentMode==='range'&&(dateFrom||dateTo)){
-      if(!rFrom) return false;
-      if(rTo<(dateFrom||'0000-00-00')||rFrom>(dateTo||'9999-99-99')) return false;
-    }
-    return true;
+  }else if(currentMode==='range' && (dateFrom||dateTo)){
+    if(!rFrom) return [];
+    windows=[[dateFrom||'0000-00-00',dateTo||'9999-99-99']];
+  }
+  if(!windows) return [r];   // ไม่ได้กรองช่วงเวลา → ใช้แถวเดิม
+  const out=[];
+  windows.forEach(([ws,we])=>{
+    if(rTo<ws||rFrom>we) return;                 // ไม่ทับซ้อน
+    const cf=rFrom>ws?rFrom:ws, ct=rTo<we?rTo:we;  // ตัดให้อยู่ในช่วง
+    out.push(Object.assign({},r,{dateFrom:cf,dateTo:ct,_origFrom:r.dateFrom,_origTo:r.dateTo}));
   });
+  return out;
 }
 
 /* ── ข้อมูลผู้ตรวจ/ลงนามท้ายรายงาน ── */
@@ -1228,12 +1256,7 @@ function renderReport(){
       </tr></thead><tbody>`;
     grouped.forEach((g,pos)=>{
       const dates = expandDates(g.ranges);
-      const dayNums = dates.map(d=>+d.slice(8,10));
-      const dateStr = dayNums.join(', ');
-      const THS_M=['','ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
-      const dm = dates.length ? +dates[0].slice(5,7) : 0;
-      const dy = dates.length ? +dates[0].slice(0,4)+543 : '';
-      const dateLabel = dates.length ? `วันที่ ${dateStr} ${THS_M[dm]} ${dy}` : '-';
+      const dateLabel = fmtDatesByMonth(dates,false);
       html+=`<tr>
         <td style="text-align:center" class="no-col">${pos+1}</td>
         <td style="font-weight:600">${esc(g.name)}</td>
@@ -1332,7 +1355,7 @@ function doExportExcel(rows){
     const __emd=new Set(exGrp.map(g=>g.dept)).size>1;
     exGrp.sort((a,b)=>(__emd?a.dept.localeCompare(b.dept,'th'):0)||a.name.localeCompare(b.name,'th')||a.leaveType.localeCompare(b.leaveType,'th'));
     function exExp(ranges){const set=new Set();ranges.forEach(({from,to})=>{if(!from)return;let cur=new Date(from);const end=new Date(to||from);while(cur<=end){set.add(cur.toISOString().slice(0,10));cur.setDate(cur.getDate()+1);}});return[...set].sort();}
-    function exFmt(dates){if(!dates.length)return'-';const nums=dates.map(d=>+d.slice(8,10));const parts=[];let s=nums[0],p=nums[0];for(let i=1;i<nums.length;i++){if(nums[i]===p+1){p=nums[i];}else{parts.push(s===p?`${s}`:`${s}–${p}`);s=p=nums[i];}}parts.push(s===p?`${s}`:`${s}–${p}`);const THS=['','ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];const m=+dates[0].slice(5,7),y=+dates[0].slice(0,4);return`วันที่ ${parts.join(', ')} ${THS[m]} ${y+543}`;}
+    function exFmt(dates){return fmtDatesByMonth(dates,true);}
     data=exGrp.map((g,i)=>[i+1,g.name,g.dept,baseType(g.leaveType), ...(hasRoyalEx?[timeOfType(g.leaveType)||'-']:[]), exFmt(exExp(g.ranges)),exExp(g.ranges).length+' วัน']);
   } else {
     const __emd2=new Set(rows.map(r=>r.dept||'')).size>1;
