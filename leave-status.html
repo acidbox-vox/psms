@@ -614,7 +614,7 @@ async function doDelete() {
   const r=allData[pendingDeleteIdx]; if (!r) return;
   document.getElementById('del-confirm-btn').disabled=true; document.getElementById('del-confirm-btn').innerText='⏳ กำลังลบ...';
   try {
-    const res=await fetch(API,{method:'POST',body:JSON.stringify({action:'deleteLeave',name:r.name,dept:r.dept,leaveType:r.leaveType,dateFrom:r.dateFrom,dateTo:r.dateTo})});
+    const res=await fetch(API,{method:'POST',body:JSON.stringify({action:'deleteLeave',name:r.name,dept:r.dept,leaveType:r.leaveType,dateFrom:r.dateFrom,dateTo:r.dateTo,deletedBy:sessionStorage.getItem('username')||''})});
     const data=await res.json();
     if (data.success) { allData.splice(pendingDeleteIdx,1); rebuildIndex(); closeDelModal(); applyFilters(); showToast('🗑️ ลบรายการเรียบร้อย','success'); if(window.DataCache)DataCache.invalidate(); }
     else { showToast('❌ '+(data.message||'ลบไม่สำเร็จ'),'error'); }
