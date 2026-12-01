@@ -219,9 +219,10 @@ tbody td{padding:8px 12px;color:var(--text);vertical-align:middle}
   .pill-117{border:none;border-bottom:1px solid #aaa;border-radius:0;min-width:60px;
     padding:2px 8px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
-.rpt-cert{margin-top:32px;padding:20px 24px 20px 0;display:flex;flex-direction:column;align-items:flex-end;text-align:left}
-.rpt-cert p{font-size:.88em;line-height:1.9;color:var(--text);max-width:560px}
-.rpt-cert .sig-line{margin-top:16px;display:flex;align-items:flex-end;gap:32px;flex-wrap:wrap}
+.rpt-cert{margin-top:32px;padding:20px 0;display:flex;flex-direction:column;align-items:center;text-align:center}
+.rpt-cert .cert-group{display:flex;flex-direction:column;align-items:center}
+.rpt-cert .cert-b{margin-top:34px}
+.rpt-cert p.cert-text{font-size:.88em;line-height:1.9;color:var(--text);text-align:center;margin:0 0 4px}
 .sig-block{display:flex;flex-direction:column;gap:4px;font-size:.83em;color:var(--text2)}
 .sig-dots{letter-spacing:2px;color:var(--text3)}
 
@@ -263,7 +264,7 @@ tbody td{padding:8px 12px;color:var(--text);vertical-align:middle}
   backdrop-filter:blur(6px);align-items:center;justify-content:center;padding:20px}
 .sign-ov.show{display:flex}
 .sign-box{background:#fff;border:1.5px solid var(--border);border-radius:20px;padding:26px 24px;
-  max-width:460px;width:100%;max-height:92vh;overflow-y:auto;animation:fadeUp .25s ease;
+  max-width:540px;width:100%;max-height:92vh;overflow-y:auto;animation:fadeUp .25s ease;
   box-shadow:0 20px 60px rgba(26,35,64,.15)}
 .sign-box h3{font-size:1.05em;font-weight:800;margin-bottom:4px}
 .sign-sub{font-size:.78em;color:var(--text3);margin-bottom:16px;line-height:1.5}
@@ -280,14 +281,26 @@ tbody td{padding:8px 12px;color:var(--text);vertical-align:middle}
 .sign-btns{display:flex;gap:10px;margin-top:6px}
 .sign-btns .btn{flex:1}
 /* ส่วนลงชื่อท้ายรายงาน */
-.sig-block.sig-center{align-items:flex-start;text-align:left;min-width:300px;gap:3px;color:var(--text)}
+.sig-block.sig-center{align-items:center;text-align:left;gap:3px;color:var(--text)}
 .sig-block.sig-center>div{white-space:nowrap}
 .sig-ind{visibility:hidden}
 .sig-row{display:flex}
 .sig-col{display:grid;grid-template-columns:max-content}      /* ความกว้างคอลัมน์ = ความกว้างบรรทัดชื่อ */
 .sig-c{display:flex;justify-content:center;contain:inline-size;white-space:nowrap}  /* จัดกลางตามบรรทัดชื่อ (ยาวกว่าก็ล้นสองข้างเท่ากัน) */
-.sig-block.sig-center .sig-title{font-size:.9em;color:var(--text2)}
-.sig-block.sig-center .sig-gap{height:26px}
+.sig-block.sig-center .sig-title{font-size:.9em;color:var(--text)}
+.sig-block.sig-center .sig-gap{height:30px}
+.sig-block.sig-center .sig-note{font-size:.88em;color:var(--text2);margin-top:2px}
+.sig-col{row-gap:3px}
+.sig-rank-row{position:relative}                      /* ยศ: ขอบขวาของยศชิดขอบซ้ายของบรรทัดชื่อ */
+.sig-rank-row>span{position:absolute;right:100%;top:0;white-space:nowrap}
+/* pop-up: แยกเป็น 2 ชุดผู้ลงนาม */
+.sign-sec{border:1.5px solid var(--border);border-radius:14px;padding:12px 12px 2px;margin-bottom:12px;background:var(--bg)}
+.sign-sec-h{font-size:.84em;font-weight:800;color:var(--text);margin-bottom:2px}
+.sign-sec-n{font-size:.7em;color:var(--text3);margin-bottom:10px;line-height:1.5}
+.sign-rn-row{display:grid;grid-template-columns:1fr 1.6fr;gap:8px}
+.sign-preview .rpt-cert{margin:0;padding:0;font-size:.82em}
+.sign-preview .rpt-cert .cert-b{margin-top:22px}
+.sign-preview .rpt-cert p.cert-text{font-size:.82em}
 @media print{ .rpt-cert{page-break-inside:avoid;break-inside:avoid} }
 
 /* ── PRINT ── */
@@ -311,8 +324,7 @@ tbody td{padding:8px 12px;color:var(--text);vertical-align:middle}
   tbody tr:nth-child(even){background:#f9fafb!important;
     -webkit-print-color-adjust:exact;print-color-adjust:exact}
   tbody tr{page-break-inside:avoid}
-  .rpt-cert{border:1.5px dashed #c0cce0!important;background:#fafbfd!important;
-    -webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .rpt-cert{border:none!important;background:none!important;margin-top:22px!important;padding:0!important}
   .rpt-footer{margin-top:16px!important}
 }
 </style>
@@ -450,30 +462,64 @@ tbody td{padding:8px 12px;color:var(--text);vertical-align:middle}
     </div>
     <hr class="sign-sep">
 
-    <div class="sign-field">
-      <label for="sg-rank">ยศ</label>
-      <div class="sel-wrap"><select id="sg-rank" onchange="updateSignPreview()"></select></div>
-    </div>
-    <div class="sign-field">
-      <label for="sg-name">ชื่อ - นามสกุล</label>
-      <input type="text" id="sg-name" placeholder="เช่น สมชาย ใจดี" autocomplete="off" oninput="updateSignPreview()">
-    </div>
-    <div class="sign-field">
-      <label for="sg-pos">ตำแหน่ง</label>
-      <input type="text" id="sg-pos" placeholder="พิมพ์ตำแหน่ง" autocomplete="off" oninput="updateSignPreview()">
-    </div>
-    <div class="sign-field">
-      <label>วันที่ <span style="font-weight:400;color:var(--text3)">(วัน / เดือน / พ.ศ. 2 หลักท้าย)</span></label>
-      <div class="sign-date-row">
-        <input type="text" id="sg-day" inputmode="numeric" maxlength="2" placeholder="วัน" autocomplete="off" oninput="updateSignPreview()">
-        <div class="sel-wrap"><select id="sg-month" onchange="updateSignPreview()"></select></div>
-        <input type="text" id="sg-year" inputmode="numeric" maxlength="2" placeholder="พ.ศ." autocomplete="off" oninput="updateSignPreview()">
+    <div class="sign-sec">
+      <div class="sign-sec-h">① ตรวจสอบแล้วถูกต้อง</div>
+      <div class="sign-sec-n">ผู้จัดทำ หรือหัวหน้าชุด</div>
+      <div class="sign-rn-row">
+        <div class="sign-field">
+          <label for="sg-a-rank">ยศ</label>
+          <div class="sel-wrap"><select id="sg-a-rank" onchange="updateSignPreview()"></select></div>
+        </div>
+        <div class="sign-field">
+          <label for="sg-a-name">ชื่อ - นามสกุล</label>
+          <input type="text" id="sg-a-name" placeholder="เช่น สมชาย ใจดี" autocomplete="off" oninput="updateSignPreview()">
+        </div>
       </div>
-      <div class="sign-hint">ค่าเริ่มต้น = วันที่/เดือนที่พิมพ์ (แก้ไขได้)</div>
+      <div class="sign-field">
+        <label for="sg-a-pos">ตำแหน่ง</label>
+        <input type="text" id="sg-a-pos" placeholder="พิมพ์ตำแหน่ง" autocomplete="off" oninput="updateSignPreview()">
+      </div>
+      <div class="sign-field">
+        <label>วันที่ <span style="font-weight:400;color:var(--text3)">(วัน / เดือน / พ.ศ. 2 หลักท้าย)</span></label>
+        <div class="sign-date-row">
+          <input type="text" id="sg-a-day" inputmode="numeric" maxlength="2" placeholder="วัน" autocomplete="off" oninput="updateSignPreview()">
+          <div class="sel-wrap"><select id="sg-a-month" onchange="updateSignPreview()"></select></div>
+          <input type="text" id="sg-a-year" inputmode="numeric" maxlength="2" placeholder="พ.ศ." autocomplete="off" oninput="updateSignPreview()">
+        </div>
+      </div>
     </div>
 
+    <div class="sign-sec">
+      <div class="sign-sec-h">② ขอรับรองว่ารายชื่อไม่ซ้ำซ้อน</div>
+      <div class="sign-sec-n">หัวหน้าแผนก</div>
+      <div class="sign-rn-row">
+        <div class="sign-field">
+          <label for="sg-b-rank">ยศ</label>
+          <div class="sel-wrap"><select id="sg-b-rank" onchange="updateSignPreview()"></select></div>
+        </div>
+        <div class="sign-field">
+          <label for="sg-b-name">ชื่อ - นามสกุล</label>
+          <input type="text" id="sg-b-name" placeholder="เช่น สมชาย ใจดี" autocomplete="off" oninput="updateSignPreview()">
+        </div>
+      </div>
+      <div class="sign-field">
+        <label for="sg-b-pos">ตำแหน่ง</label>
+        <input type="text" id="sg-b-pos" placeholder="พิมพ์ตำแหน่ง" autocomplete="off" oninput="updateSignPreview()">
+      </div>
+      <div class="sign-field">
+        <label>วันที่ <span style="font-weight:400;color:var(--text3)">(วัน / เดือน / พ.ศ. 2 หลักท้าย)</span></label>
+        <div class="sign-date-row">
+          <input type="text" id="sg-b-day" inputmode="numeric" maxlength="2" placeholder="วัน" autocomplete="off" oninput="updateSignPreview()">
+          <div class="sel-wrap"><select id="sg-b-month" onchange="updateSignPreview()"></select></div>
+          <input type="text" id="sg-b-year" inputmode="numeric" maxlength="2" placeholder="พ.ศ." autocomplete="off" oninput="updateSignPreview()">
+        </div>
+      </div>
+    </div>
+
+    <div class="sign-hint" style="margin:-4px 0 10px">ค่าเริ่มต้นของวันที่ = วันที่/เดือนที่พิมพ์ (แก้ไขได้) · เว้นว่างได้ จะแสดงเป็นเส้นประให้เขียนเอง</div>
+
     <div class="sign-preview-lbl">ตัวอย่างที่จะขึ้นในรายงาน</div>
-    <div class="sign-preview"><div class="sig-block sig-center" id="sign-preview"></div></div>
+    <div class="sign-preview"><div class="rpt-cert" id="sign-preview"></div></div>
     <div class="sign-err" id="sign-err"></div>
 
     <div class="sign-btns">
@@ -962,9 +1008,17 @@ function clipRowToPeriod(r,{month,year,dateFrom,dateTo}){
 const RANKS = ['น.อ.','น.อ.หญิง','น.ท.','น.ท.หญิง','น.ต.','น.ต.หญิง','ร.อ.','ร.อ.หญิง','ร.ท.','ร.ท.หญิง','ร.ต.','ร.ต.หญิง',
                'พ.อ.อ.','พ.อ.อ.หญิง','พ.อ.ท.','พ.อ.ท.หญิง','พ.อ.ต.','พ.อ.ต.หญิง','จ.อ.','จ.อ.หญิง','จ.ท.','จ.ท.หญิง','จ.ต.','จ.ต.หญิง',
                'นาย','นาง','น.ส.'];
-const SIGN_KEY = 'psmsReportSign';   // จำ ยศ/ชื่อ/ตำแหน่ง ไว้ในเครื่อง (วันที่ไม่จำ — ใช้วันที่พิมพ์เสมอ)
-let signData = null;                 // null = ยังไม่กรอก → แสดงเส้นประ
+const SIGN_KEY = 'psmsReportSign2';  // จำ ยศ/ชื่อ/ตำแหน่ง ของผู้ลงนามทั้ง 2 ชุด ไว้ในเครื่อง (วันที่ไม่จำ — ใช้วันที่พิมพ์เสมอ)
+const SIGN_KEY_OLD = 'psmsReportSign'; // เวอร์ชันเก่า (ผู้ลงนามชุดเดียว) — ใช้เป็นค่าเริ่มต้นของชุด ① ถ้ามี
+let signData = null;                 // null = ยังไม่กรอก → แสดงเส้นประ ; หลังกรอก = { a:{...}, b:{...} }
 let signAction = 'pdf';
+
+/* ข้อความคงที่ของส่วนลงนามท้ายรายงาน */
+const SIG_TITLE_A = 'ตรวจสอบแล้วถูกต้อง';
+const SIG_NOTE_A  = '(*หมายเหตุ ผู้จัดทำ หรือหัวหน้าชุด)';
+const SIG_NOTE_B  = '(*หมายเหตุ หัวหน้าหน่วย หรือผู้ทำการแทน)';
+const CERT_LINE1  = 'ขอรับรองว่ารายชื่อตามรายงานสถานะการจำหน่ายกำลังพลนี้ไม่ซ้ำซ้อนกัน';
+const CERT_LINE2  = 'ในการเบิกค่าล่วงเวลา ราชการ ศึกษา เวร หรือการเบิกประเภทอื่น ๆ รวมถึงการลาทุกประเภท';
 
 function sigParts(d){
   d = d || {};
@@ -978,56 +1032,91 @@ function sigParts(d){
                         d.year || '...................' ].join(' / ')
   };
 }
-function sigInnerHTML(d){
+/* ชุดลงนาม 1 ชุด: [หัวเรื่อง] → ยศ → (ชื่อ) → ตำแหน่ง → วันที่ → [หมายเหตุ]
+   ชื่ออยู่ใต้ยศโดยเริ่มตรงขอบขวายศ (ใช้ตัวยศแบบมองไม่เห็นเป็นตัวดัน)
+   หัวเรื่อง/ตำแหน่ง/วันที่/หมายเหตุ จัดกึ่งกลางตามบรรทัดชื่อ */
+function sigInnerHTML(d, opt){
+  opt = opt || {};
   const p = sigParts(d);
-  // ชื่ออยู่ใต้ยศโดยเริ่มตรงขอบขวายศ (ใช้ตัวยศแบบมองไม่เห็นเป็นตัวดัน)
-  // ตำแหน่ง/วันที่ จัดกึ่งกลางตามบรรทัดชื่อ
-  const ind = (d && d.rank) ? `<span class="sig-ind" aria-hidden="true">${esc(d.rank)}</span>` : '';
-  return `<div class="sig-title">ตรวจถูกต้องแล้ว</div><div class="sig-gap"></div>
-    <div>${esc(p.rank)}</div>
-    <div class="sig-row">${ind}<div class="sig-col">
+  const hasRank = !!(d && d.rank);
+  const ind = hasRank ? `<span class="sig-ind" aria-hidden="true">${esc(d.rank)}</span>` : '';
+  const rankRow = hasRank
+    ? `<div class="sig-rank-row"><span>${esc(d.rank)}</span>&nbsp;</div>`
+    : `<div>${esc(p.rank)}</div>`;
+  return `<div class="sig-row">${ind}<div class="sig-col">
+      ${opt.title ? `<div class="sig-c sig-title">${esc(opt.title)}</div>` : ''}
+      ${(opt.title || opt.gap) ? `<div class="sig-gap"></div>` : ''}
+      ${rankRow}
       <div>${esc(p.name)}</div>
       <div class="sig-c">${esc(p.position)}</div>
       <div class="sig-c" style="margin-top:2px">${esc(p.date)}</div>
-    </div></div>`;
+      ${opt.note ? `<div class="sig-c sig-note">${esc(opt.note)}</div>` : ''}
+    </div>${ind}</div>`;   /* ตัวถ่วงฝั่งขวา (มองไม่เห็น) ให้คอลัมน์ชื่อ/หัวเรื่อง/หมายเหตุ อยู่กึ่งกลางหน้า */
 }
-function readSignForm(){
+/* ส่วนรับรองท้ายรายงานทั้งหมด (ใช้ทั้งในรายงานและตัวอย่างใน pop-up):
+   ชุด ① ตรวจสอบแล้วถูกต้อง (ผู้จัดทำ/หัวหน้าชุด)  →  ข้อความรับรอง + ชุด ② (หัวหน้าแผนก) */
+function certInnerHTML(sd){
+  sd = sd || {};
+  return `<div class="cert-group">
+      <div class="sig-block sig-center">${sigInnerHTML(sd.a, {title:SIG_TITLE_A, note:SIG_NOTE_A})}</div>
+    </div>
+    <div class="cert-group cert-b">
+      <p class="cert-text">${esc(CERT_LINE1)}<br>${esc(CERT_LINE2)}</p>
+      <div class="sig-block sig-center">${sigInnerHTML(sd.b, {note:SIG_NOTE_B, gap:true})}</div>
+    </div>`;
+}
+function readSignForm(k){
+  const g = id => document.getElementById('sg-'+k+'-'+id);
   return {
-    rank:     document.getElementById('sg-rank').value,
-    name:     document.getElementById('sg-name').value.trim(),
-    position: document.getElementById('sg-pos').value.trim(),
-    day:      document.getElementById('sg-day').value.replace(/\D/g,''),
-    month:    document.getElementById('sg-month').value,
-    year:     document.getElementById('sg-year').value.replace(/\D/g,'').slice(-2)
+    rank:     g('rank').value,
+    name:     g('name').value.trim(),
+    position: g('pos').value.trim(),
+    day:      g('day').value.replace(/\D/g,''),
+    month:    g('month').value,
+    year:     g('year').value.replace(/\D/g,'').slice(-2)
   };
 }
 function updateSignPreview(){
-  document.getElementById('sign-preview').innerHTML = sigInnerHTML(readSignForm());
+  document.getElementById('sign-preview').innerHTML = certInnerHTML({a:readSignForm('a'), b:readSignForm('b')});
   document.getElementById('sign-err').textContent = '';
 }
 function buildSignOptions(){
-  document.getElementById('sg-rank').innerHTML =
-    '<option value="">— เลือกยศ —</option>' + RANKS.map(r=>`<option value="${esc(r)}">${esc(r)}</option>`).join('');
-  document.getElementById('sg-month').innerHTML =
-    '<option value="">— เดือน —</option>' + TH_M_SHORT.slice(1).map((m,i)=>`<option value="${i+1}">${m}</option>`).join('');
+  ['a','b'].forEach(k=>{
+    document.getElementById('sg-'+k+'-rank').innerHTML =
+      '<option value="">— เลือกยศ —</option>' + RANKS.map(r=>`<option value="${esc(r)}">${esc(r)}</option>`).join('');
+    document.getElementById('sg-'+k+'-month').innerHTML =
+      '<option value="">— เดือน —</option>' + TH_M_SHORT.slice(1).map((m,i)=>`<option value="${i+1}">${m}</option>`).join('');
+  });
+}
+function fillSignForm(k, base){
+  const g = id => document.getElementById('sg-'+k+'-'+id);
+  g('rank').value  = RANKS.includes(base.rank) ? base.rank : '';
+  g('name').value  = base.name||'';
+  g('pos').value   = base.position||'';
+  g('day').value   = base.day||'';
+  g('month').value = base.month||'';
+  g('year').value  = base.year||'';
 }
 function openSignModal(action){
   signAction = action;
-  if(!document.getElementById('sg-rank').options.length) buildSignOptions();
+  if(!document.getElementById('sg-a-rank').options.length) buildSignOptions();
   let base = signData;
   if(!base){
     let saved = {};
-    try{ saved = JSON.parse(localStorage.getItem(SIGN_KEY)||'{}') || {}; }catch(e){}
+    try{ saved = JSON.parse(localStorage.getItem(SIGN_KEY)||'null') || {}; }catch(e){}
+    if(!saved.a && !saved.b){
+      try{ const old = JSON.parse(localStorage.getItem(SIGN_KEY_OLD)||'null'); if(old) saved = {a:old}; }catch(e){}
+    }
     const n = new Date();
-    base = { rank:saved.rank||'', name:saved.name||'', position:saved.position||'',
-             day:String(n.getDate()), month:String(n.getMonth()+1), year:String(n.getFullYear()+543).slice(-2) };
+    const today = { day:String(n.getDate()), month:String(n.getMonth()+1), year:String(n.getFullYear()+543).slice(-2) };
+    const sa = saved.a || {}, sb = saved.b || {};
+    base = {
+      a: { rank:sa.rank||'', name:sa.name||'', position:sa.position||'', ...today },
+      b: { rank:sb.rank||'', name:sb.name||'', position:sb.position||'', ...today }
+    };
   }
-  document.getElementById('sg-rank').value  = RANKS.includes(base.rank) ? base.rank : '';
-  document.getElementById('sg-name').value  = base.name||'';
-  document.getElementById('sg-pos').value   = base.position||'';
-  document.getElementById('sg-day').value   = base.day||'';
-  document.getElementById('sg-month').value = base.month||'';
-  document.getElementById('sg-year').value  = base.year||'';
+  fillSignForm('a', base.a||{});
+  fillSignForm('b', base.b||{});
   // 11-7: ดึงค่าที่กรอกไว้ในหน้ารายงานมาใส่ (ถ้ามี)
   for(let i=1;i<=5;i++){
     const pill = document.getElementById('p117-'+i);
@@ -1038,25 +1127,27 @@ function openSignModal(action){
   ok.textContent = action==='pdf' ? '🖨️ ต่อไป: พิมพ์ / PDF' : '📊 ต่อไป: Export Excel';
   updateSignPreview();
   document.getElementById('sign-modal').classList.add('show');
-  setTimeout(()=>document.getElementById('sg-rank').focus(), 50);
+  setTimeout(()=>document.getElementById('sg-a-rank').focus(), 50);
 }
 function closeSignModal(){ document.getElementById('sign-modal').classList.remove('show'); }
 function confirmSign(){
-  const d = readSignForm();
-  if(d.day && (+d.day<1 || +d.day>31)){
-    document.getElementById('sign-err').textContent = '⚠️ วันที่ต้องอยู่ระหว่าง 1–31';
+  const a = readSignForm('a'), b = readSignForm('b');
+  const badDay = d => d.day && (+d.day<1 || +d.day>31);
+  if(badDay(a) || badDay(b)){
+    document.getElementById('sign-err').textContent = '⚠️ วันที่ต้องอยู่ระหว่าง 1–31' + (badDay(a)&&badDay(b)?' (ทั้งชุด ① และ ②)':badDay(a)?' (ชุด ①)':' (ชุด ②)');
     return;
   }
-  signData = d;
-  try{ localStorage.setItem(SIGN_KEY, JSON.stringify({rank:d.rank, name:d.name, position:d.position})); }catch(e){}
+  signData = {a, b};
+  const keep = d => ({rank:d.rank, name:d.name, position:d.position});
+  try{ localStorage.setItem(SIGN_KEY, JSON.stringify({a:keep(a), b:keep(b)})); }catch(e){}
   // อัปเดตเฉพาะส่วนลงชื่อ (ไม่ render ทั้งรายงานใหม่ เพื่อไม่ให้ช่อง 11-7 ที่กรอกไว้หาย)
   // 11-7: เขียนกลับลงช่องในรายงาน (พิมพ์/Excel อ่านจากช่องเหล่านี้) — เว้นว่างได้
   for(let i=1;i<=5;i++){
     const pill = document.getElementById('p117-'+i);
     if(pill) pill.textContent = document.getElementById('sg-117-'+i).value.trim();
   }
-  const slot = document.getElementById('sig-slot');
-  if(slot) slot.innerHTML = sigInnerHTML(d);
+  const slot = document.getElementById('cert-slot');
+  if(slot) slot.innerHTML = certInnerHTML(signData);
   closeSignModal();
   if(signAction === 'pdf') setTimeout(printReport, 80);
   else exportExcel();
@@ -1270,16 +1361,8 @@ function renderReport(){
     html+='</tbody></table></div>';
   }
 
-  // ── ข้อความรับรอง (ปรับปรุงการจัดหน้าตามต้องการ) ──
-  html+=`
-  <div class="rpt-cert">
-    <p>ขอรับรองว่ารายชื่อตามรายงานสถานะการจำหน่ายกำลังพลนี้ไม่ซ้ำซ้อนกัน
-       <span style="display: block; padding-left: 5.5em;">ในการเบิกค่าล่วงเวลา ไปราชการ หรือศึกษาต่อ</span>
-    </p>
-    <div class="sig-line">
-      <div class="sig-block sig-center" id="sig-slot">${sigInnerHTML(signData)}</div>
-    </div>
-  </div>`;
+  // ── ส่วนรับรอง/ลงนามท้ายรายงาน: ① ตรวจสอบแล้วถูกต้อง  ② ข้อความรับรอง + หัวหน้าแผนก (จัดกึ่งกลางหน้า) ──
+  html+=`<div class="rpt-cert" id="cert-slot">${certInnerHTML(signData)}</div>`;
 
   html+=`<div class="rpt-footer">
     <div>รายงานนี้ผลิตโดยระบบบันทึกการจำหน่าย${unitName?' · '+unitName:''}</div>
@@ -1378,21 +1461,39 @@ function doExportExcel(rows){
   const wb=XLSX.utils.book_new();
   const wsData=[...titleRows, headers, ...data];
   wsData.push([]);
-  wsData.push(['ขอรับรองว่ารายชื่อตามรายงานสถานะการจำหน่ายกำลังพลนี้ไม่ซ้ำซ้อนกัน ในการเบิกค่าล่วงเวลา ไปราชการ หรือศึกษาต่อ']);
-  // ส่วนลงชื่อ: วางชิดขวา (เริ่มคอลัมน์ที่ 3 จากท้าย) ใช้ข้อมูลจาก pop-up
-  const sp = sigParts(signData);
-  const sigCol = Math.max(0, headers.length - 3);
-  const sigRow = t => { const r = new Array(sigCol).fill(null); r.push(t); return r; };
+  // ── ส่วนรับรอง/ลงนาม: ① ตรวจสอบแล้วถูกต้อง → ข้อความรับรอง + ② หัวหน้าแผนก (เรียงเหมือนตอนพิมพ์) ──
+  // Excel (ไลบรารีที่ใช้) จัดกลางจริงไม่ได้ จึงเว้นด้วยช่องว่างประมาณเอา (ไม่นับสระ/วรรณยุกต์ที่ซ้อนบน-ล่าง)
+  const vlen = t => String(t).replace(/[\u0E31\u0E34-\u0E3A\u0E47-\u0E4E]/g,'').length;
+  const sigCol = Math.max(0, Math.floor(headers.length / 2));   // เริ่มราวกึ่งกลางตาราง
+  const pad = n => ' '.repeat(Math.max(0, n));
+  const cellAt = (col, t) => { const r = new Array(col).fill(null); r.push(t); return r; };
+  const sigRows = (d, title, note, gapAfterTitle) => {
+    const sp = sigParts(d);
+    const rl = (d && d.rank) ? vlen(d.rank) + 1 : 0;              // ชื่อเริ่มท้ายยศ
+    const nameLen = vlen(sp.name);
+    const ctrOff = t => rl + Math.round((nameLen - vlen(t)) / 2); // ตำแหน่งเริ่มของข้อความที่จัดกลางตามบรรทัดชื่อ
+    const centered = [sp.position, sp.date, title, note].filter(Boolean);
+    const base = Math.max(0, -Math.min(...centered.map(ctrOff)));  // เลื่อนทั้งชุดไปทางขวาถ้ามีบรรทัดที่ยาวกว่าชื่อ
+    const out = [];
+    if(title) out.push(cellAt(sigCol, pad(base + ctrOff(title)) + title));
+    if(gapAfterTitle) out.push([]);
+    out.push(cellAt(sigCol, pad(base) + sp.rank));
+    out.push(cellAt(sigCol, pad(base + rl) + sp.name));
+    out.push(cellAt(sigCol, pad(base + ctrOff(sp.position)) + sp.position));
+    out.push(cellAt(sigCol, pad(base + ctrOff(sp.date)) + sp.date));
+    if(note) out.push(cellAt(sigCol, pad(base + ctrOff(note)) + note));
+    return out;
+  };
+  const sd = signData || {};
   wsData.push([]);
-  wsData.push(sigRow('ตรวจถูกต้องแล้ว'));
+  sigRows(sd.a, SIG_TITLE_A, SIG_NOTE_A, true).forEach(r=>wsData.push(r));
+  wsData.push([],[]);
+  // ข้อความรับรอง: จัดสองบรรทัดให้กึ่งกลางกันเอง เริ่มที่คอลัมน์ที่ 2
+  const cl = Math.max(vlen(CERT_LINE1), vlen(CERT_LINE2));
+  wsData.push(cellAt(1, pad(Math.round((cl - vlen(CERT_LINE1)) / 2)) + CERT_LINE1));
+  wsData.push(cellAt(1, pad(Math.round((cl - vlen(CERT_LINE2)) / 2)) + CERT_LINE2));
   wsData.push([]);
-  wsData.push(sigRow(sp.rank));
-  // Excel จัดกลางจริงไม่ได้ จึงเว้นด้วยช่องว่างประมาณเอา: ชื่อเริ่มท้ายยศ, ตำแหน่ง/วันที่ กึ่งกลางตามชื่อ
-  const rl = (signData && signData.rank) ? signData.rank.length + 1 : 0;
-  const ctr = t => ' '.repeat(Math.max(0, rl + Math.round((sp.name.length - t.length) / 2)));
-  wsData.push(sigRow(' '.repeat(rl) + sp.name));
-  wsData.push(sigRow(ctr(sp.position) + sp.position));
-  wsData.push(sigRow(ctr(sp.date) + sp.date));
+  sigRows(sd.b, '', SIG_NOTE_B, true).forEach(r=>wsData.push(r));
 
   const ws=XLSX.utils.aoa_to_sheet(wsData);
 
