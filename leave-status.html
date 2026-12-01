@@ -360,6 +360,58 @@ html.dark .del-modal-box, html.dark .modal-box { background: var(--surface) !imp
 
 <script>
 const API = localStorage.getItem('gasApiUrl') || GAS_API_URL;
+
+// เรียก GAS แบบลองใหม่อัตโนมัติเมื่อเซิร์ฟเวอร์ตอบว่า "กำลังประมวลผลคำขออื่นอยู่" (busy)
+// - ระหว่างรอคิว: ป๊อบอัพ "กำลังรอคิว" + นับถอยหลัง แล้วลองใหม่เองสูงสุด 6 ครั้ง
+// - เมื่อรอคิวแล้วได้ผล: ป๊อบอัพ "สำเร็จ" (ปิดเองใน 2.5 วินาที) หรือ "ไม่สำเร็จ" (ต้องกดปิด)
+// - คำขอที่ไม่ต้องรอคิวจะไม่มีป๊อบอัพ ใช้ข้อความแจ้งเดิมของหน้านั้นตามปกติ
+// (Apps Script ไม่บอกลำดับคิวจริง จึงแสดงเป็น "ครั้งที่ลอง" และเวลานับถอยหลังแทน)
+function queuePopup_(kind, title, msg) {
+  const old = document.getElementById('queue-popup');
+  if (old) old.remove();
+  if (!kind) return;
+  const icon = { wait: '⏳', ok: '✅', fail: '❌' }[kind];
+  const color = { wait: '#b7791f', ok: '#1e8e3e', fail: '#c5221f' }[kind];
+  const ov = document.createElement('div');
+  ov.id = 'queue-popup';
+  ov.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px';
+  const card = document.createElement('div');
+  card.style.cssText = 'background:#fff;color:#222;border-radius:16px;padding:24px 22px;max-width:380px;width:100%;text-align:center;box-shadow:0 10px 40px rgba(0,0,0,.3);font-family:inherit';
+  const esc2 = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  card.innerHTML = '<div style="font-size:42px;line-height:1">' + icon + '</div>' +
+    '<div style="font-size:18px;font-weight:700;margin:10px 0 6px;color:' + color + '">' + esc2(title) + '</div>' +
+    '<div id="queue-popup-msg" style="font-size:14px;line-height:1.6;white-space:pre-line">' + esc2(msg) + '</div>' +
+    (kind === 'wait' ? '' : '<button id="queue-popup-close" style="margin-top:16px;padding:9px 28px;border:0;border-radius:10px;background:' + color + ';color:#fff;font-size:15px;cursor:pointer">ตกลง</button>');
+  ov.appendChild(card);
+  document.body.appendChild(ov);
+  const btn = document.getElementById('queue-popup-close');
+  if (btn) btn.onclick = () => ov.remove();
+  if (kind === 'ok') setTimeout(() => { if (ov.isConnected) ov.remove(); }, 2500);
+}
+async function postRetry(url, opts) {
+  const MAX = 6;
+  let r, data = null, queued = false;
+  for (let attempt = 0; attempt < MAX; attempt++) {
+    r = await fetch(url, opts);
+    let busy = false;
+    try { data = await r.clone().json(); busy = !!(data && data.busy); } catch (e) { data = null; }
+    if (!busy) break;
+    queued = true;
+    if (attempt === MAX - 1) break;
+    const wait = Math.min(3 + attempt * 2, 10) + Math.floor(Math.random() * 2);   // วินาที
+    for (let s = wait; s > 0; s--) {
+      queuePopup_('wait', 'กำลังรอคิวบันทึก',
+        'มีผู้ใช้งานพร้อมกันหลายคน\nลองใหม่อัตโนมัติใน ' + s + ' วินาที (ครั้งที่ ' + (attempt + 2) + '/' + MAX + ')\nกรุณาอย่าปิดหน้านี้');
+      await new Promise(res => setTimeout(res, 1000));
+    }
+    queuePopup_('wait', 'กำลังส่งคำขออีกครั้ง', 'กรุณารอสักครู่…');
+  }
+  if (!queued) return r;                       // ไม่ต้องรอคิว → ไม่มีป๊อบอัพ
+  if (data && data.success)  queuePopup_('ok', 'สำเร็จ', data.message || 'ดำเนินการเรียบร้อย');
+  else if (data && data.duplicate) queuePopup_('fail', 'ไม่สำเร็จ', data.message || 'ข้อมูลซ้ำ');
+  else queuePopup_('fail', 'ไม่สำเร็จ', (data && data.message) || 'ระบบยังไม่ว่าง กรุณาลองใหม่อีกครั้ง');
+  return r;
+}
 let allData = [];
 let dataLoaded = false;
 const TH_M = ['','ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
@@ -440,6 +492,26 @@ async function initPage() {
     }
   };
   await run();
+  await applyDeepLink();
+}
+
+// เปิดมาจากปุ่ม "ดูในสถานะจำหน่าย" ของเมนู 1: ?dept=&year=&month=&q=&fresh=1
+// → ตั้งตัวกรองให้ตรงกับรายการที่เพิ่งบันทึก แล้วอ่านข้อมูลใหม่จากชีต (fresh=1 ข้าม cache ทั้งเบราว์เซอร์และเซิร์ฟเวอร์)
+async function applyDeepLink() {
+  const p = new URLSearchParams(location.search);
+  const dept = p.get('dept');
+  if (!dept) return;
+  const setSel = (id, val) => {
+    const sel = document.getElementById(id);
+    if (val && ![...sel.options].some(o => o.value === val)) { const o = document.createElement('option'); o.value = val; o.textContent = val; sel.appendChild(o); }
+    sel.value = val || '';
+  };
+  setSel('f-dept', dept);
+  if (p.has('month')) setSel('f-month', p.get('month'));
+  if (p.get('year'))  setSel('f-year', p.get('year'));
+  document.getElementById('f-search').value = p.get('q') || '';
+  try { history.replaceState(null, '', location.pathname); } catch (e) {}   // รีเฟรชหน้าแล้วไม่ต้องทำซ้ำ
+  await loadData(p.get('fresh') === '1');
 }
 
 function showPrompt() {
@@ -614,7 +686,7 @@ async function doDelete() {
   const r=allData[pendingDeleteIdx]; if (!r) return;
   document.getElementById('del-confirm-btn').disabled=true; document.getElementById('del-confirm-btn').innerText='⏳ กำลังลบ...';
   try {
-    const res=await fetch(API,{method:'POST',body:JSON.stringify({action:'deleteLeave',name:r.name,dept:r.dept,leaveType:r.leaveType,dateFrom:r.dateFrom,dateTo:r.dateTo,deletedBy:sessionStorage.getItem('username')||''})});
+    const res=await postRetry(API,{method:'POST',body:JSON.stringify({action:'deleteLeave',name:r.name,dept:r.dept,leaveType:r.leaveType,dateFrom:r.dateFrom,dateTo:r.dateTo,deletedBy:sessionStorage.getItem('username')||''})});
     const data=await res.json();
     if (data.success) { allData.splice(pendingDeleteIdx,1); rebuildIndex(); closeDelModal(); applyFilters(); showToast('🗑️ ลบรายการเรียบร้อย','success'); if(window.DataCache)DataCache.invalidate(); }
     else { showToast('❌ '+(data.message||'ลบไม่สำเร็จ'),'error'); }

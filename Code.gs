@@ -36,6 +36,7 @@ function doPost(e) {
 
   if      (action === 'login')       result = handleLogin(data);
   else if (action === 'saveLeave')   result = withLeavesLock_(function () { return saveLeave(data); });
+  else if (action === 'saveLeaves')  result = withLeavesLock_(function () { return saveLeaves(data); });
   else if (action === 'deleteLeave') result = withLeavesLock_(function () { return deleteLeave(data); });
   else if (action === 'saveDepts')   result = saveDepts(data.depts);
   else result = { error: 'Unknown action: ' + action };
@@ -323,22 +324,84 @@ function normDate(val) {
 
 // =============================================================
 //  Leaves (การจำหน่าย)
-//  Sheet "Leaves": A=Name B=Department C=LeaveType D=DateFrom E=DateTo F=Remark G=CreatedAt
+//  Sheet "Leaves": A=Name B=Department C=LeaveType D=DateFrom E=DateTo F=Remark G=CreatedAt H=CreatedBy(username ผู้คีย์)
+//  Sheet "LeavesLog": ประวัติการลบ (ใครลบ/ลบรายการอะไร/ตอนไหน)
 // =============================================================
 function ensureLeavesSheet() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   let sheet = ss.getSheetByName('Leaves');
   if (!sheet) {
     sheet = ss.insertSheet('Leaves');
-    sheet.getRange('A1:G1').setValues([['Name','Department','LeaveType','DateFrom','DateTo','Remark','CreatedAt']]);
+    sheet.getRange('A1:H1').setValues([['Name','Department','LeaveType','DateFrom','DateTo','Remark','CreatedAt','CreatedBy']]);
     sheet.setFrozenRows(1);
-    sheet.setColumnWidths(1, 7, 130);
-    const hdr = sheet.getRange('A1:G1');
+    sheet.setColumnWidths(1, 8, 130);
+    const hdr = sheet.getRange('A1:H1');
     hdr.setBackground('#1a1a2e');
     hdr.setFontColor('#ffffff');
     hdr.setFontWeight('bold');
+  } else if (!String(sheet.getRange('H1').getValue() || '').trim()) {
+    // ชีตเดิมที่สร้างไว้ก่อนมีคอลัมน์ CreatedBy → เติมหัวคอลัมน์ H ให้ (แถวเก่าปล่อยว่าง = ไม่ทราบ)
+    const h = sheet.getRange('H1');
+    h.setValue('CreatedBy');
+    h.setBackground('#1a1a2e');
+    h.setFontColor('#ffffff');
+    h.setFontWeight('bold');
+    sheet.setColumnWidth(8, 130);
   }
   return sheet;
+}
+
+// ── ประวัติการลบ: เขียนลงชีต "LeavesLog" (สร้างอัตโนมัติ) — เขียนไม่ได้ไม่ทำให้การลบล้ม ──
+const LEAVES_LOG_SHEET = 'LeavesLog';
+function writeLeaveDeleteLog_(deletedBy, row, tz) {
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    let log = ss.getSheetByName(LEAVES_LOG_SHEET);
+    if (!log) {
+      log = ss.insertSheet(LEAVES_LOG_SHEET);
+      log.appendRow(['วันที่', 'เวลา', 'ผู้ลบ', 'ชื่อ', 'แผนก', 'ประเภท', 'วันที่ไป', 'วันที่กลับ', 'หมายเหตุ', 'บันทึกเมื่อ', 'ผู้บันทึก']);
+      log.setFrozenRows(1);
+    }
+    const now = new Date();
+    log.appendRow([
+      Utilities.formatDate(now, tz, 'dd/MM/yyyy'),
+      Utilities.formatDate(now, tz, 'HH:mm:ss'),
+      deletedBy || '',
+      String(row[0] || ''), String(row[1] || ''), String(row[2] || ''),
+      normDate(row[3]), normDate(row[4]),
+      String(row[5] || ''),
+      (row[6] instanceof Date) ? Utilities.formatDate(row[6], tz, 'dd/MM/yyyy HH:mm:ss') : String(row[6] || ''),
+      String(row[7] || '')
+    ]);
+  } catch (err) {}
+}
+
+// ── กติกาเช็คซ้ำแบบรู้ช่วงเวลา (ต้องตรงกับ findConflicts ในหน้า leave-form.html) ──
+// ประเภทที่มีช่วงเวลา เก็บเป็น "ประเภท|08.00 - 16.00" วันเดียวกันบันทึกได้ถ้าเป็นประเภทเดียวกันและ "เวลา" ไม่ทับกัน
+// นอกนั้น (คนละประเภท / ประเภทที่ไม่มีเวลา / รายการเดิมไม่มีเวลา) ถือว่าซ้ำเมื่อวันที่ทับกัน
+const TIME_SLOT_TYPES_ = ['รับเสด็จ', 'ล่วงเวลาเฉพาะ รพ.', 'นอกเวลาเฉพาะ รพ.'];
+
+function leaveBase_(t) { t = String(t || ''); const i = t.indexOf('|'); return (i > -1 ? t.slice(0, i) : t).trim(); }
+function leaveSlot_(t) { t = String(t || ''); const i = t.indexOf('|'); return i > -1 ? t.slice(i + 1).trim() : ''; }
+function slotMinutes_(slot) {
+  const m = String(slot).split('-');
+  if (m.length !== 2) return null;
+  function toMin(x) { const q = x.trim().split('.'); return (+q[0]) * 60 + (+q[1] || 0); }
+  const a = toMin(m[0]), b = toMin(m[1]);
+  return (isNaN(a) || isNaN(b)) ? null : [a, b];
+}
+function slotsOverlap_(s1, s2) {
+  const a = slotMinutes_(s1), b = slotMinutes_(s2);
+  if (!a || !b) return true;               // อ่านเวลาไม่ออก → ถือว่าทับ (ปลอดภัยไว้ก่อน)
+  return a[0] < b[1] && a[1] > b[0];
+}
+// true = รายการใหม่ (newType) ชนกับรายการเดิม (exType) ซึ่งวันที่ทับกันอยู่แล้ว
+function leaveTypesConflict_(newType, exType) {
+  const nb = leaveBase_(newType), eb = leaveBase_(exType);
+  if (nb !== eb || TIME_SLOT_TYPES_.indexOf(nb) < 0) return true;
+  const ns = leaveSlot_(newType), es = leaveSlot_(exType);
+  if (!ns || !es) return true;             // ฝั่งใดไม่มีเวลา → ถือว่าซ้ำทั้งวัน
+  return slotsOverlap_(ns, es);
 }
 
 function saveLeave(data) {
@@ -349,7 +412,8 @@ function saveLeave(data) {
   const newFrom   = normDate(data.dateFrom);
   const newTo     = normDate(data.dateTo);
   const sheet     = ensureLeavesSheet();
-  const rows      = sheet.getDataRange().getValues();
+  const lastRow   = sheet.getLastRow();
+  const rows      = lastRow >= 1 ? sheet.getRange(1, 1, lastRow, 5).getValues() : [];   // อ่านเฉพาะ A:E ที่ใช้เช็คซ้ำ
   const conflicts = [];
 
   for (let i = 1; i < rows.length; i++) {
@@ -359,7 +423,7 @@ function saveLeave(data) {
     const exFrom = normDate(row[3]);
     const exTo   = normDate(row[4]);
     if (!exFrom || !exTo) continue;
-    if (newFrom <= exTo && newTo >= exFrom) {
+    if (newFrom <= exTo && newTo >= exFrom && leaveTypesConflict_(data.leaveType, row[2])) {
       conflicts.push({ leaveType: String(row[2]), dateFrom: exFrom, dateTo: exTo });
     }
   }
@@ -385,9 +449,72 @@ function saveLeave(data) {
     normDate(data.dateFrom),
     normDate(data.dateTo),
     data.remark    || '',
-    Utilities.formatDate(new Date(), tz, 'dd/MM/yyyy HH:mm:ss')
+    Utilities.formatDate(new Date(), tz, 'dd/MM/yyyy HH:mm:ss'),
+    String(data.createdBy || '').trim()      // H = username ผู้คีย์
   ]);
   return { success: true, message: 'บันทึกการจำหน่ายเรียบร้อย' };
+}
+
+// บันทึกหลายรายการในคำขอเดียว (ใช้ lock ครั้งเดียว · อ่านชีตครั้งเดียว · เขียนครั้งเดียว)
+// data.items = [{name,dept,leaveType,dateFrom,dateTo,remark?,createdBy?}, ...]
+// คืน results[] ตามลำดับเดียวกับ items: {ok, duplicate, message}
+function saveLeaves(data) {
+  const items = Array.isArray(data.items) ? data.items : [];
+  if (!items.length) return { success: false, message: 'ไม่มีรายการ', results: [] };
+
+  const sheet   = ensureLeavesSheet();
+  const lastRow = sheet.getLastRow();
+  const exist   = lastRow > 1 ? sheet.getRange(2, 1, lastRow - 1, 5).getValues() : [];
+
+  // จัดกลุ่มช่วงที่มีอยู่แล้วตามชื่อ เพื่อเช็คซ้ำเร็วๆ (และเช็คกับรายการที่เพิ่งเพิ่มในชุดเดียวกันด้วย)
+  const byName = {};
+  exist.forEach(function (row) {
+    if (!row[0]) return;
+    const f = normDate(row[3]), t = normDate(row[4]);
+    if (!f || !t) return;
+    const k = String(row[0]).trim();
+    (byName[k] = byName[k] || []).push({ type: String(row[2]), from: f, to: t });
+  });
+
+  const tz = Session.getScriptTimeZone();
+  const stamp = Utilities.formatDate(new Date(), tz, 'dd/MM/yyyy HH:mm:ss');
+  const results = [];
+  const newRows = [];
+
+  items.forEach(function (it) {
+    if (!it || !it.name || !it.leaveType || !it.dateFrom || !it.dateTo) {
+      results.push({ ok: false, message: 'ข้อมูลไม่ครบ' });
+      return;
+    }
+    const name = String(it.name).trim();
+    const from = normDate(it.dateFrom), to = normDate(it.dateTo);
+    const conflicts = (byName[name] || []).filter(function (c) { return from <= c.to && to >= c.from && leaveTypesConflict_(it.leaveType, c.type); });
+    if (conflicts.length) {
+      results.push({ ok: false, duplicate: true, message: leaveConflictMessage_(it.name, conflicts) });
+      return;
+    }
+    newRows.push([
+      it.name, it.dept || '', it.leaveType, from, to, it.remark || '', stamp,
+      String(it.createdBy || data.createdBy || '').trim()
+    ]);
+    (byName[name] = byName[name] || []).push({ type: String(it.leaveType), from: from, to: to });
+    results.push({ ok: true });
+  });
+
+  if (newRows.length) {
+    sheet.getRange(lastRow + 1, 1, newRows.length, 8).setValues(newRows);
+  }
+  return { success: true, saved: newRows.length, results: results };
+}
+
+function leaveConflictMessage_(name, conflicts) {
+  const TH_M = ['','ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
+  function thDate(s) { const p = s.split('-'); return +p[2] + ' ' + TH_M[+p[1]] + ' ' + (+p[0] + 543); }
+  const detail = conflicts.map(function (c) {
+    return '• ' + (c.type || c.leaveType) + ': ' + thDate(c.from || c.dateFrom) +
+      ((c.from || c.dateFrom) !== (c.to || c.dateTo) ? ' → ' + thDate(c.to || c.dateTo) : '');
+  }).join('\n');
+  return name + ' มีรายการที่วันที่ซ้ำกันอยู่แล้ว:\n' + detail;
 }
 
 function deleteLeave(data) {
@@ -409,6 +536,9 @@ function deleteLeave(data) {
       normDate(row[3])      === targetFrom                    &&
       normDate(row[4])      === targetTo
     ) {
+      // เก็บประวัติก่อนลบ (อ่านแถวจริงรวมคอลัมน์ H เพื่อรู้ว่าใครคีย์เดิม)
+      const full = sheet.getRange(i + 1, 1, 1, 8).getValues()[0];
+      writeLeaveDeleteLog_(String(data.deletedBy || '').trim(), full, Session.getScriptTimeZone());
       sheet.deleteRow(i + 1);
       return { success: true, message: 'ลบรายการเรียบร้อย' };
     }
@@ -603,9 +733,9 @@ function invalidateLeavesCache_() {
 function withLeavesLock_(fn) {
   const lock = LockService.getScriptLock();
   try {
-    lock.waitLock(15000);
+    lock.waitLock(30000);   // รอคิวได้นานขึ้น (เดิม 15 วินาที) — หน้าเว็บจะลองใหม่อัตโนมัติเองถ้ายังไม่ได้คิว
   } catch (err) {
-    return { success: false, message: 'ระบบกำลังประมวลผลคำขออื่นอยู่ กรุณาลองใหม่อีกครั้ง' };
+    return { success: false, busy: true, message: 'ระบบกำลังประมวลผลคำขออื่นอยู่ กรุณาลองใหม่อีกครั้ง' };
   }
   try {
     const result = fn();
