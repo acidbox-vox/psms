@@ -89,7 +89,7 @@
   // รองรับทั้งแบบอาร์เรย์ (compact) และออบเจกต์ (กรณี GAS เก่ายังไม่ได้ deploy ใหม่)
   function _toObjects(rows) {
     return rows.map(a => Array.isArray(a)
-      ? { name: a[0], dept: a[1], leaveType: a[2], dateFrom: a[3], dateTo: a[4] }
+      ? { name: a[0], dept: a[1], leaveType: a[2], dateFrom: a[3], dateTo: a[4], remark: a[5] || '' }
       : a);
   }
 

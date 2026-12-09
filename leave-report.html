@@ -197,6 +197,18 @@ tbody td{padding:8px 12px;color:var(--text);vertical-align:middle}
   .note-hint{display:none!important}
 }
 
+/* รายละเอียดการจำหน่าย (สรุปด้านบนตาราง) */
+.rpt-detail-bar{
+  background:var(--bg2);border:1.5px solid var(--border);border-radius:8px;
+  padding:10px 14px;margin-bottom:10px;font-size:.82em;color:var(--text);
+  -webkit-print-color-adjust:exact;print-color-adjust:exact}
+.rpt-detail-bar .rdb-title{font-weight:800;color:var(--text2);margin-bottom:5px}
+.rpt-detail-bar ul{margin:0;padding-left:20px}
+.rpt-detail-bar li{margin:2px 0;line-height:1.55}
+.rpt-detail-bar .rdb-dates{color:var(--text2)}
+.rpt-detail-bar .rdb-more{color:var(--text3);font-size:.9em;margin-top:3px}
+.detail-cell{text-align:left;font-size:.88em;line-height:1.5;white-space:normal;word-break:break-word;min-width:160px}
+.search-input{width:100%}
 /* Certification */
 .rpt-info-bar{
   background:var(--bg2);border:1.5px solid var(--border);border-radius:8px;
@@ -304,6 +316,9 @@ tbody td{padding:8px 12px;color:var(--text);vertical-align:middle}
 @media print{ .rpt-cert{page-break-inside:avoid;break-inside:avoid} }
 
 /* ── PRINT ── */
+@media print{
+  .rpt-detail-bar{page-break-inside:avoid;break-inside:avoid}
+}
 @media print{
   @page{size:A4 portrait;margin:15mm 14mm 18mm 14mm}
   body{background:#fff!important;padding:0!important;display:block!important}
@@ -424,6 +439,11 @@ tbody td{padding:8px 12px;color:var(--text);vertical-align:middle}
         <div class="people-hint" id="people-hint">ยังไม่ได้เลือก — จะแสดงทุกคนในแผนกที่เลือก (ถ้าเลือกรายชื่อ ระบบจะไม่ใช้ตัวกรองแผนก)</div>
         <div class="people-status pst-empty" id="people-status">⏳ กำลังโหลดรายชื่อบุคลากร...</div>
       </div>
+    </div>
+
+    <div class="filter-section">
+      <div class="section-lbl">🔎 ค้นหา <span style="color:var(--text3);font-weight:400;font-size:.9em">(ค้นจากชื่อ วันที่ และรายละเอียด เช่น "ประชุม", "ลากิจ", "15 ก.ย.", "15/09/2569" — พิมพ์หลายคำได้ ต้องตรงทุกคำ)</span></div>
+      <input type="text" id="f-search" class="search-input" placeholder="พิมพ์ชื่อ / วันที่ / รายละเอียด แล้วกด Enter หรือ แสดงรายงาน" autocomplete="off" onkeydown="if(event.key==='Enter')doSearch()">
     </div>
 
     <div class="btn-row" style="margin-top:4px">
@@ -575,6 +595,49 @@ function dayCount(a,b){
   return Math.round((db-da)/86400000)+1;
 }
 function esc(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+function detailOf(r){ return String((r&&r.remark)||'').trim(); }
+/* ── ค้นหาจากชื่อ / แผนก / ประเภท / รายละเอียด / วันที่ ── */
+function searchTokens(){ const el=document.getElementById('f-search'); return String(el?el.value:'').trim().toLowerCase().split(/\s+/).filter(Boolean); }
+function tokenAsISO(t){
+  let m=t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if(m){ let y=+m[1]; if(y>2400) y-=543; return `${y}-${String(+m[2]).padStart(2,'0')}-${String(+m[3]).padStart(2,'0')}`; }
+  m=t.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})$/);
+  if(m){ let y=+m[3]; if(y>2400) y-=543; return `${y}-${String(+m[2]).padStart(2,'0')}-${String(+m[1]).padStart(2,'0')}`; }
+  return '';
+}
+function rowMatchesSearch(r,tokens){
+  if(!tokens.length) return true;
+  const from=toISO(r.dateFrom), to=toISO(r.dateTo||r.dateFrom);
+  const hay=[r.name,r.dept,baseType(r.leaveType),timeOfType(r.leaveType),detailOf(r),thDate(r.dateFrom),thDate(r.dateTo),from,to].join(' ').toLowerCase();
+  return tokens.every(t=>{
+    if(hay.includes(t)) return true;
+    const iso=tokenAsISO(t);                       // พิมพ์เป็นวันที่เต็ม → ตรงถ้าวันนั้นอยู่ในช่วงของรายการ
+    return !!(iso && from && iso>=from && iso<=to);
+  });
+}
+/* ── สรุปรายละเอียดด้านบนรายงาน: จัดกลุ่มตาม ประเภท + รายละเอียด แล้วบอกวันที่/จำนวนคน ── */
+function expandRangeDates(ranges){
+  const set=new Set();
+  ranges.forEach(({from,to})=>{ if(!from) return; let cur=new Date(from); const end=new Date(to||from); while(cur<=end){ set.add(cur.toISOString().slice(0,10)); cur.setDate(cur.getDate()+1); } });
+  return [...set].sort();
+}
+function detailSummaryHTML(rows){
+  const withD=rows.filter(r=>detailOf(r));
+  if(!withD.length) return '';
+  const groups=new Map();
+  withD.forEach(r=>{
+    const k=baseType(r.leaveType)+'||'+detailOf(r);
+    let g=groups.get(k);
+    if(!g){ g={type:baseType(r.leaveType),detail:detailOf(r),ranges:[],people:new Set()}; groups.set(k,g); }
+    g.ranges.push({from:toISO(r.dateFrom),to:toISO(r.dateTo||r.dateFrom)});
+    g.people.add((r.dept||'')+'||'+(r.name||''));
+  });
+  const list=[...groups.values()].sort((a,b)=>(a.ranges[0].from||'').localeCompare(b.ranges[0].from||'')||a.type.localeCompare(b.type,'th'));
+  const MAX=12, shownList=list.slice(0,MAX);
+  const items=shownList.map(g=>`<li><b>${TYPE_ICON[g.type]||''} ${esc(g.type)}</b> — ${esc(g.detail)} <span class="rdb-dates">· ${esc(fmtDatesByMonth(expandRangeDates(g.ranges),true))} (${g.people.size} คน)</span></li>`).join('');
+  const more=list.length>MAX?`<div class="rdb-more">… และอีก ${list.length-MAX} รายละเอียด (ดูในตารางด้านล่าง)</div>`:'';
+  return `<div class="rpt-detail-bar"><div class="rdb-title">📝 รายละเอียดการจำหน่าย</div><ul>${items}</ul>${more}</div>`;
+}
 function baseType(t){ if(!t) return t; const i=String(t).indexOf('|'); return i>-1?t.slice(0,i):t; }
 function timeOfType(t){ if(!t) return ''; const i=String(t).indexOf('|'); return i>-1?t.slice(i+1):''; }
 function nowTH(){
@@ -784,8 +847,9 @@ window.onload = async function(){ var __hid=false; var __hideOnce=function(){if(
 /* ── Load leaves on demand ── */
 async function doSearch(){
   const dept=document.getElementById('f-dept').value;
-  if(!dept && !selectedPeople.length){
-    alert('กรุณาเลือกแผนก หรือระบุรายชื่ออย่างน้อย 1 คน');
+  const hasQ=!!(document.getElementById('f-search')||{value:''}).value.trim();
+  if(!dept && !selectedPeople.length && !hasQ){
+    alert('กรุณาเลือกแผนก ระบุรายชื่ออย่างน้อย 1 คน หรือพิมพ์คำค้นหา');
     return;
   }
   if(!dataLoaded){await loadData(false);}
@@ -941,6 +1005,7 @@ function filterRows(){
   const dateTo=document.getElementById('f-date-to').value;
   const selTypes=getSelectedTypes();
   const selKeys=selectedPeople.length?new Set(selectedPeople.map(pKey)):null, selNames=new Set(selectedPeople.map(p=>p.name));
+  const sTokens=searchTokens();
 
   return allData.filter(r=>{
     // แผนก (ถ้ามีรายชื่อที่เลือกไว้ ข้ามตัวกรองแผนก)
@@ -949,6 +1014,8 @@ function filterRows(){
     else if(deptFilter && r.dept!==deptFilter) return false;
     // ประเภท
     if(!selTypes.includes(baseType(r.leaveType))) return false;
+    // ค้นหา (ชื่อ / วันที่ / รายละเอียด)
+    if(sTokens.length && !rowMatchesSearch(r,sTokens)) return false;
     return true;
   }).flatMap(r=>clipRowToPeriod(r,{month,year,dateFrom,dateTo}));
 }
@@ -1182,6 +1249,7 @@ function renderReport(){
     subtitle+=(subtitle?' | ':'')+`${thDate(dateFrom)} – ${thDate(dateTo)}`;
   if(selTypes.length<TYPE_ALL.length)
     subtitle+=(subtitle?' | ':'')+`ประเภท: ${selTypes.map(t=>TYPE_ICON[t]+t).join(' ')}`;
+  {const _q=(document.getElementById('f-search')||{value:''}).value.trim(); if(_q) subtitle+=(subtitle?' | ':'')+`ค้นหา: ${_q}`;}
   if(!subtitle) subtitle='แสดงข้อมูลทั้งหมด';
 
   const sumCounts={};
@@ -1204,6 +1272,7 @@ function renderReport(){
     <span class="sum-badge sum-total">📋 รวม ${rows.length} รายการ</span>`;
   TYPE_ALL.forEach(t=>{if(sumCounts[t]>0) html+=`<span class="sum-badge ${TYPE_CLS[t]}">${TYPE_ICON[t]||''} ${t} ${sumCounts[t]}</span>`;});
   html+='</div>';
+  if(rows.length) html+=detailSummaryHTML(rows);
 
   if(!rows.length){
     html+='<div class="empty-state"><div class="ei">📭</div><p>ไม่พบข้อมูลที่ตรงกับเงื่อนไข</p></div>';
@@ -1218,6 +1287,7 @@ function renderReport(){
     const uniqueTypes = [...new Set(sorted.map(r=>baseType(r.leaveType)).filter(Boolean))];
     const multiType   = uniqueTypes.length > 1;
     const hasRoyal     = sorted.some(r=>timeOfType(r.leaveType));
+    const hasDetail    = sorted.some(r=>detailOf(r));
     // แถวข้อมูลสรุปบนตาราง
     const infoLines = [];
     if(!multiDept && uniqueDepts.length===1) infoLines.push(`หน่วย: ${uniqueDepts[0]}`);
@@ -1247,6 +1317,7 @@ function renderReport(){
         <th style="text-align:center">วันที่ไป</th>
         <th style="text-align:center">วันที่กลับ</th>
         <th style="text-align:center">จำนวน</th>
+        ${hasDetail?'<th style="text-align:center">รายละเอียด</th>':''}
       </tr></thead><tbody>`;
     sorted.forEach((r,pos)=>{
       const days=dayCount(r.dateFrom,r.dateTo);
@@ -1259,6 +1330,7 @@ function renderReport(){
         <td style="white-space:nowrap;text-align:center">${thDate(r.dateFrom)}</td>
         <td style="white-space:nowrap;text-align:center">${thDate(r.dateTo)}</td>
         <td style="text-align:center"><span class="days-pill">${days} วัน</span></td>
+        ${hasDetail?`<td class="detail-cell">${esc(detailOf(r))||'-'}</td>`:''}
       </tr>`;
     });
     html+='</tbody></table></div>';
@@ -1267,10 +1339,10 @@ function renderReport(){
     // ── จัดกลุ่ม: ชื่อ + ประเภท → รวม range วันทั้งหมด ──
     const grouped = []; // [{name, dept, leaveType, dates:[], totalDays}]
     rows.forEach(r => {
-      const key = (r.dept||'') + '||' + (r.name||'') + '||' + (r.leaveType||'');
+      const key = (r.dept||'') + '||' + (r.name||'') + '||' + (r.leaveType||'') + '||' + detailOf(r);   // รายละเอียดต่างกัน → แยกแถว
       let grp = grouped.find(g => g.key === key);
       if(!grp){
-        grp = {key, name:r.name||'-', dept:r.dept||'-', leaveType:r.leaveType||'-', ranges:[], totalDays:0};
+        grp = {key, name:r.name||'-', dept:r.dept||'-', leaveType:r.leaveType||'-', detail:detailOf(r), ranges:[], totalDays:0};
         grouped.push(grp);
       }
       grp.ranges.push({from:toISO(r.dateFrom), to:toISO(r.dateTo||r.dateFrom)});
@@ -1317,6 +1389,7 @@ function renderReport(){
     const gUniqueTypes = [...new Set(grouped.map(g=>baseType(g.leaveType)).filter(Boolean))];
     const gMultiType   = gUniqueTypes.length > 1;
     const gHasRoyal     = grouped.some(g=>timeOfType(g.leaveType));
+    const gHasDetail    = grouped.some(g=>g.detail);
     const gInfoLines   = [];
     if(!gMultiDept && gUniqueDepts.length===1) gInfoLines.push(`หน่วย: ${gUniqueDepts[0]}`);
     if(!gMultiType && gUniqueTypes.length===1) gInfoLines.push(`ประเภทการจำหน่าย: ${TYPE_ICON[gUniqueTypes[0]]||''} ${gUniqueTypes[0]}`);
@@ -1344,6 +1417,7 @@ function renderReport(){
         ${gHasRoyal?'<th style="text-align:center">เวลา</th>':''}
         <th style="text-align:center">วันที่จำหน่าย</th>
         <th style="text-align:center">รวม</th>
+        ${gHasDetail?'<th style="text-align:center">รายละเอียด</th>':''}
       </tr></thead><tbody>`;
     grouped.forEach((g,pos)=>{
       const dates = expandDates(g.ranges);
@@ -1356,6 +1430,7 @@ function renderReport(){
         ${gHasRoyal?`<td style="text-align:center">${esc(timeOfType(g.leaveType))||'-'}</td>`:''}
         <td style="font-size:.83em;color:var(--text2)">${esc(dateLabel)}</td>
         <td style="text-align:center"><span class="days-pill">${dates.length} วัน</span></td>
+        ${gHasDetail?`<td class="detail-cell">${esc(g.detail)||'-'}</td>`:''}
       </tr>`;
     });
     html+='</tbody></table></div>';
@@ -1419,8 +1494,8 @@ function doExportExcel(rows){
   const isGrouped = reportMode === 'grouped';
   const hasRoyalEx = rows.some(r=>timeOfType(r.leaveType));
   const headers = isGrouped
-    ? ['#','ชื่อ - นามสกุล','แผนก','ประเภท', ...(hasRoyalEx?['เวลา']:[]), 'วันที่จำหน่าย','รวม']
-    : ['#','ชื่อ - นามสกุล','แผนก','ประเภท', ...(hasRoyalEx?['เวลา']:[]), 'วันที่ไป','วันที่กลับ','จำนวนวัน'];
+    ? ['#','ชื่อ - นามสกุล','แผนก','ประเภท', ...(hasRoyalEx?['เวลา']:[]), 'วันที่จำหน่าย','รวม','รายละเอียด']
+    : ['#','ชื่อ - นามสกุล','แผนก','ประเภท', ...(hasRoyalEx?['เวลา']:[]), 'วันที่ไป','วันที่กลับ','จำนวนวัน','รายละเอียด'];
   // collect 11-7 pills
   const pills117=[...document.querySelectorAll('.pill-117')].map(el=>el.innerText.trim()).filter(Boolean);
   const pill117Str = pills117.length ? '11-7 เลขที่: '+pills117.join(', ') : '';
@@ -1430,20 +1505,20 @@ function doExportExcel(rows){
     // re-group
     const exGrp=[];
     rows.forEach(r=>{
-      const key=(r.dept||'')+'||'+(r.name||'')+'||'+(r.leaveType||'');
+      const key=(r.dept||'')+'||'+(r.name||'')+'||'+(r.leaveType||'')+'||'+detailOf(r);
       let g=exGrp.find(x=>x.key===key);
-      if(!g){g={key,name:r.name||'-',dept:r.dept||'-',leaveType:r.leaveType||'-',ranges:[]};exGrp.push(g);}
+      if(!g){g={key,name:r.name||'-',dept:r.dept||'-',leaveType:r.leaveType||'-',detail:detailOf(r),ranges:[]};exGrp.push(g);}
       g.ranges.push({from:toISO(r.dateFrom),to:toISO(r.dateTo||r.dateFrom)});
     });
     const __emd=new Set(exGrp.map(g=>g.dept)).size>1;
     exGrp.sort((a,b)=>(__emd?a.dept.localeCompare(b.dept,'th'):0)||a.name.localeCompare(b.name,'th')||a.leaveType.localeCompare(b.leaveType,'th'));
     function exExp(ranges){const set=new Set();ranges.forEach(({from,to})=>{if(!from)return;let cur=new Date(from);const end=new Date(to||from);while(cur<=end){set.add(cur.toISOString().slice(0,10));cur.setDate(cur.getDate()+1);}});return[...set].sort();}
     function exFmt(dates){return fmtDatesByMonth(dates,true);}
-    data=exGrp.map((g,i)=>[i+1,g.name,g.dept,baseType(g.leaveType), ...(hasRoyalEx?[timeOfType(g.leaveType)||'-']:[]), exFmt(exExp(g.ranges)),exExp(g.ranges).length+' วัน']);
+    data=exGrp.map((g,i)=>[i+1,g.name,g.dept,baseType(g.leaveType), ...(hasRoyalEx?[timeOfType(g.leaveType)||'-']:[]), exFmt(exExp(g.ranges)),exExp(g.ranges).length+' วัน',g.detail||'-']);
   } else {
     const __emd2=new Set(rows.map(r=>r.dept||'')).size>1;
     const sorted=[...rows].sort((a,b)=>(__emd2?(a.dept||'').localeCompare(b.dept||'','th'):0)||(a.name||'').localeCompare(b.name||'','th'));
-    data=sorted.map((r,i)=>[i+1,r.name||'-',r.dept||'-',baseType(r.leaveType)||'-', ...(hasRoyalEx?[timeOfType(r.leaveType)||'-']:[]), thDate(r.dateFrom),thDate(r.dateTo),dayCount(r.dateFrom,r.dateTo)+' วัน']);
+    data=sorted.map((r,i)=>[i+1,r.name||'-',r.dept||'-',baseType(r.leaveType)||'-', ...(hasRoyalEx?[timeOfType(r.leaveType)||'-']:[]), thDate(r.dateFrom),thDate(r.dateTo),dayCount(r.dateFrom,r.dateTo)+' วัน',detailOf(r)||'-']);
   }
 
   // title rows
@@ -1455,6 +1530,7 @@ function doExportExcel(rows){
   else if(dept) titleRows.push([`แผนก: ${dept==='ALL'?'ทุกแผนก':dept}`]);
   if(currentMode==='month'&&month) titleRows.push([`เดือน: ${TH_M_FULL[+month]}${year?' '+(+year+543):''}`]);
   if(currentMode==='range'&&(dateFrom||dateTo)) titleRows.push([`ช่วง: ${thDate(dateFrom)} – ${thDate(dateTo)}`]);
+  {const _q=(document.getElementById('f-search')||{value:''}).value.trim(); if(_q) titleRows.push([`ค้นหา: ${_q}`]);}
   if(pill117Str) titleRows.push([pill117Str]);
   titleRows.push([`พิมพ์เมื่อ: ${nowTH()}`],['']);
 
@@ -1499,8 +1575,8 @@ function doExportExcel(rows){
 
   // column widths — สร้างตามจำนวนคอลัมน์จริงเสมอ (กันไม่ให้ไม่ตรงกับ headers เวลามีคอลัมน์เวลาเพิ่มมา)
   const baseWidths = isGrouped
-    ? [{wch:5},{wch:28},{wch:14},{wch:12},{wch:36},{wch:10}]
-    : [{wch:5},{wch:28},{wch:14},{wch:12},{wch:16},{wch:16},{wch:10}];
+    ? [{wch:5},{wch:28},{wch:14},{wch:12},{wch:36},{wch:10},{wch:44}]
+    : [{wch:5},{wch:28},{wch:14},{wch:12},{wch:16},{wch:16},{wch:10},{wch:44}];
   if (hasRoyalEx) baseWidths.splice(4,0,{wch:14}); // แทรกความกว้างคอลัมน์ "เวลา"
   ws['!cols']=baseWidths;
 
