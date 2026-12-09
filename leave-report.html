@@ -207,7 +207,7 @@ tbody td{padding:8px 12px;color:var(--text);vertical-align:middle}
 .rpt-detail-bar li{margin:2px 0;line-height:1.55}
 .rpt-detail-bar .rdb-dates{color:var(--text2)}
 .rpt-detail-bar .rdb-more{color:var(--text3);font-size:.9em;margin-top:3px}
-.act-panel{background:var(--surface);border:1.5px solid var(--border);border-radius:12px;padding:12px 14px;margin-bottom:14px}
+.act-panel{margin-top:14px;background:var(--surface);border:1.5px solid var(--border);border-radius:12px;padding:12px 14px;margin-bottom:14px}
 .act-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
 .act-title{font-weight:800;font-size:.92em;color:var(--text)}
 .act-count{font-size:.78em;color:var(--text3);flex:1}
@@ -340,7 +340,7 @@ tr.grp-head{page-break-after:avoid;break-after:avoid}
   @page{size:A4 portrait;margin:15mm 14mm 18mm 14mm}
   body{background:#fff!important;padding:0!important;display:block!important}
   body::after{display:none!important}
-  .topbar,.filter-card,.no-print{display:none!important}
+  .topbar,.filter-card,.no-print,#act-slot,.act-panel{display:none!important}
   .wrap{max-width:100%!important;animation:none!important}
   .report-wrap{border:none!important;border-radius:0!important;box-shadow:none!important}
   .report-inner{padding:0!important}
@@ -469,6 +469,7 @@ tr.grp-head{page-break-after:avoid;break-after:avoid}
       <button class="btn btn-print" id="btn-pdf" style="display:none" onclick="openSignModal('pdf')">🖨️ พิมพ์ / PDF</button>
       <button class="btn btn-excel" id="btn-excel" style="display:none" onclick="openSignModal('excel')">📊 Export Excel</button>
     </div>
+    <div id="act-slot" class="no-print"></div>   <!-- แผงเลือกเรื่อง/กิจกรรม: อยู่ในส่วนตัวกรองของระบบ ไม่อยู่ในพื้นที่รายงาน จึงไม่ถูกพิมพ์ -->
   </div>
 
   <div class="report-wrap">
@@ -649,9 +650,11 @@ function detailSummaryHTML(rows){
     g.ranges.push({from:toISO(r.dateFrom),to:toISO(r.dateTo||r.dateFrom)});
     g.people.add((r.dept||'')+'||'+(r.name||''));
   });
-  const list=[...groups.values()].sort((a,b)=>(a.ranges[0].from||'').localeCompare(b.ranges[0].from||'')||a.type.localeCompare(b.type,'th'));
+  const tIdx=t=>{const i=TYPE_ALL.indexOf(t);return i<0?99:i;};
+  const list=[...groups.values()].sort((a,b)=>tIdx(a.type)-tIdx(b.type)||(a.ranges[0].from||'').localeCompare(b.ranges[0].from||'')||a.detail.localeCompare(b.detail,'th'));
   const MAX=12, shownList=list.slice(0,MAX);
-  const items=shownList.map(g=>`<li><b>${TYPE_ICON[g.type]||''} ${esc(g.type)}</b> — ${esc(g.detail)} <span class="rdb-dates">· ${esc(fmtDatesByMonth(expandRangeDates(g.ranges),reportMode==='normal'))} (${g.people.size} คน)</span></li>`).join('');
+  // แสดงแค่ "ประเภท - รายละเอียด" (วันที่/จำนวนคน ดูในตารางด้านล่าง)
+  const items=shownList.map(g=>`<li><b>${esc(g.type)}</b> - ${esc(g.detail)}</li>`).join('');
   const more=list.length>MAX?`<div class="rdb-more">… และอีก ${list.length-MAX} รายละเอียด (ดูในตารางด้านล่าง)</div>`:'';
   return `<div class="rpt-detail-bar"><div class="rdb-title">📝 รายละเอียดการจำหน่าย</div><ul>${items}</ul>${more}</div>`;
 }
@@ -1321,7 +1324,8 @@ function renderReport(){
   const sumCounts={};
   TYPE_ALL.forEach(t=>sumCounts[t]=rows.filter(r=>baseType(r.leaveType)===t).length);
 
-  let html=actPanel+`
+  { const slot=document.getElementById('act-slot'); if(slot) slot.innerHTML=actPanel; }
+  let html=`
   <div class="rpt-header">
     <img src="logowing23.png" class="rpt-logo" alt="logo" onerror="this.style.display='none'">
     <div class="rpt-title-block">
@@ -1669,7 +1673,7 @@ function doExportExcel(rows){
 }
 
 function clearFilters(){
-  actOff.clear();
+  actOff.clear(); { const slot=document.getElementById('act-slot'); if(slot) slot.innerHTML=''; }
   document.getElementById('f-dept').value='';
   document.getElementById('f-month').value=String(new Date().getMonth()+1).padStart(2,'0');
   document.getElementById('f-year').value=String(new Date().getFullYear());
