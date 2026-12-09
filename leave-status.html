@@ -164,7 +164,10 @@ tbody td { padding: 9px 14px; font-size: 0.86em; color: var(--text); vertical-al
 .dept-tag { display: inline-block; padding: 2px 8px; border-radius: 5px; background: var(--bg2); font-size: 0.78em; color: var(--text2); border: 1px solid var(--border); }
 .days-pill { display: inline-block; padding: 2px 7px; border-radius: 5px; background: var(--bg); font-size: 0.78em; color: var(--text3); font-weight: 700; border: 1px solid var(--border); }
 .fw6 { font-weight: 600; }
-.detail-cell { min-width: 180px; max-width: 340px; white-space: normal; word-break: break-word; font-size: .92em; color: var(--text2); line-height: 1.5; }
+.del-col { width: 44px; min-width: 44px; padding-left: 10px !important; padding-right: 4px !important; position: sticky; left: 0; z-index: 2; background: var(--surface); }
+thead th.del-col { background: var(--bg2, var(--surface)); z-index: 3; }
+tbody tr:hover td.del-col { background: var(--surface); }
+.detail-cell { min-width: 170px; max-width: 280px; white-space: normal; word-break: break-word; font-size: .92em; color: var(--text2); line-height: 1.5; }
 .del-toggle-on  { background: rgba(16,185,129,0.10) !important; border-color: rgba(16,185,129,0.45) !important; color: #059669 !important; }
 .del-toggle-off { background: rgba(239,68,68,0.08) !important; border-color: rgba(239,68,68,0.40) !important; color: #dc2626 !important; }
 .nowrap { white-space: nowrap; }
@@ -617,7 +620,9 @@ async function fetchLeavesDirect(q, force) {
   return raw.map(a => Array.isArray(a) ? {name:a[0],dept:a[1],leaveType:a[2],dateFrom:a[3],dateTo:a[4],remark:a[5]||''} : a);
 }
 
+document.addEventListener('visibilitychange', function(){ if (!document.hidden) loadDeleteSetting(); });
 async function loadData(force) {
+  loadDeleteSetting();   // เช็คสวิตช์ระบบลบทุกครั้งที่กดแสดง/รีเฟรช — tor เปลี่ยนแล้วคนอื่นเห็นทันที ไม่ต้องล็อกอินใหม่
   if (!API) { document.getElementById('tbody').innerHTML='<div class="empty-state"><div class="ei">⚙️</div><p>ยังไม่ตั้งค่า API URL</p></div>'; return; }
   const key = queryKey(), q = currentQuery(), seq = ++reqSeq;
   document.getElementById('tbody').innerHTML='<div class="loading-row"><span class="spinner"></span> กำลังโหลดข้อมูล...</div>';
@@ -721,11 +726,11 @@ function renderRows() {
 // วาดตารางเฉพาะ `shown` แถวแรก (ทีละ 100) — ไม่สร้าง DOM นับหมื่นแถวพร้อมกัน
 function drawTable() {
   const cd = canDelete();
-  let html = `<table><thead><tr><th>ชื่อ - นามสกุล</th><th>แผนก</th><th>ประเภท</th><th>รายละเอียด</th><th>วันที่ไป</th><th>วันที่กลับ</th><th>จำนวน</th>${cd?'<th></th>':''}</tr></thead><tbody>`;
+  let html = `<table><thead><tr>${cd?'<th class="del-col"></th>':''}<th>ชื่อ - นามสกุล</th><th>แผนก</th><th>ประเภท</th><th>รายละเอียด</th><th>วันที่ไป</th><th>วันที่กลับ</th><th>จำนวน</th></tr></thead><tbody>`;
   for (let pos = 0; pos < shown; pos++) {
     const r = viewRows[pos], idx = idxMap.get(r);
     const days=dayCount(r.dateFrom,r.dateTo), icon=TYPE_ICON[baseType(r.leaveType)]||'', badgeCls=`b-${slug(baseType(r.leaveType))}`, isNewest=pos===0;
-    html+=`<tr id="row-${idx}"><td class="fw6">${esc(r.name)}${isNewest?'<span class="new-badge">ใหม่</span>':''}</td><td><span class="dept-tag">${esc(r.dept||'-')}</span></td><td><span class="badge ${badgeCls}">${icon} ${esc(fmtType(r.leaveType))}</span></td><td class="detail-cell">${esc(r.remark)||'-'}</td><td class="nowrap">${thDate(r.dateFrom)}</td><td class="nowrap">${thDate(r.dateTo)}</td><td><span class="days-pill">${days} วัน</span></td>${cd?`<td><button class="del-btn" onclick="confirmDelete(${idx})">🗑️</button></td>`:''}</tr>`;
+    html+=`<tr id="row-${idx}">${cd?`<td class="del-col"><button class="del-btn" onclick="confirmDelete(${idx})" title="ลบรายการ">🗑️</button></td>`:''}<td class="fw6">${esc(r.name)}${isNewest?'<span class="new-badge">ใหม่</span>':''}</td><td><span class="dept-tag">${esc(r.dept||'-')}</span></td><td><span class="badge ${badgeCls}">${icon} ${esc(fmtType(r.leaveType))}</span></td><td class="detail-cell">${esc(r.remark)||'-'}</td><td class="nowrap">${thDate(r.dateFrom)}</td><td class="nowrap">${thDate(r.dateTo)}</td><td><span class="days-pill">${days} วัน</span></td></tr>`;
   }
   html += '</tbody></table>';
   if (shown < viewRows.length) {
