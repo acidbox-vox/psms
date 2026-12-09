@@ -234,7 +234,7 @@ function ymd(y,m,d) { return `${y}-${pad(m+1)}-${pad(d)}`; }
 function thDate(s) { if (!s) return '-'; const parts=s.split('-'); return `${+parts[2]} ${TH_M_SHORT[+parts[1]]}`; }
 function buildMonthOptions() {
   const sel=document.getElementById('f-month'); const now=new Date(); sel.innerHTML='';
-  for (let i=-3;i<=9;i++) { const d=new Date(now.getFullYear(),now.getMonth()+i,1); const y=d.getFullYear(),m=d.getMonth(); const val=`${y}-${pad(m+1)}`; sel.innerHTML+=`<option value="${val}"${i===0?' selected':''}>${TH_M_FULL[m]} ${y+543}</option>`; }
+  for (let i=-12;i<=12;i++) { const d=new Date(now.getFullYear(),now.getMonth()+i,1); const y=d.getFullYear(),m=d.getMonth(); const val=`${y}-${pad(m+1)}`; sel.innerHTML+=`<option value="${val}"${i===0?' selected':''}>${TH_M_FULL[m]} ${y+543}</option>`; }
 }
 window.onload = async function() { buildMonthOptions(); await loadData(); if(window.Loader)Loader.hide(); };
 // โหลดเป็น 2 ขั้น: (1) แผนก+รายชื่อ จาก cache/GAS (เล็ก) → เติม dropdown ทันที

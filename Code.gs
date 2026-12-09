@@ -14,6 +14,7 @@ function doGet(e) {
   else if (action === 'getDeptNames')  result = getDeptNames(e.parameter.dept);   // รายชื่อบุคลากรของแผนกเดียว
   else if (action === 'getLeaves')     result = getLeaves(e.parameter);
   else if (action === 'getStatusData') result = getStatusData();
+  else if (action === 'getDeleteSetting') result = getDeleteSetting_();
   else result = { error: 'Unknown action: ' + action };
 
   return ContentService
@@ -38,6 +39,7 @@ function doPost(e) {
   else if (action === 'saveLeave')   result = withLeavesLock_(function () { return saveLeave(data); });
   else if (action === 'saveLeaves')  result = withLeavesLock_(function () { return saveLeaves(data); });
   else if (action === 'deleteLeave') result = withLeavesLock_(function () { return deleteLeave(data); });
+  else if (action === 'setDeleteSetting') result = setDeleteSetting_(data);
   else if (action === 'saveDepts')   result = saveDepts(data.depts);
   else result = { error: 'Unknown action: ' + action };
 
@@ -404,9 +406,48 @@ function leaveTypesConflict_(newType, exType) {
   return slotsOverlap_(ns, es);
 }
 
+// ── รายละเอียด (เก็บในคอลัมน์ F = Remark) ──
+// ประเภทเหล่านี้ "ต้อง" มีรายละเอียด (ตรวจซ้ำที่ฝั่งเซิร์ฟเวอร์ ไม่ให้ข้ามได้ด้วยการยิงคำขอตรง)
+// ประเภทอื่น (เวร / รับเสด็จ / ล่วงเวลาเฉพาะ รพ. / นอกเวลาเฉพาะ รพ.) กรอกหรือไม่กรอกก็ได้
+const DETAIL_REQUIRED_TYPES_ = ['ลา', 'ศึกษา', 'ราชการ', 'ล่วงเวลา', 'อื่นๆ'];
+function detailMissing_(leaveType, remark) {
+  return DETAIL_REQUIRED_TYPES_.indexOf(leaveBase_(leaveType)) > -1 && !String(remark || '').trim();
+}
+const DETAIL_MISSING_MSG_ = 'กรุณากรอกรายละเอียด (บังคับสำหรับประเภท ลา / ศึกษา / ราชการ / ล่วงเวลา / อื่นๆ)';
+
+// =============================================================
+//  สิทธิ์การลบ
+//  - tor (ไม่สนตัวพิมพ์เล็ก/ใหญ่) ลบได้เสมอ และเป็นคนเดียวที่เปิด/ปิดสวิตช์ได้
+//  - สวิตช์เปิด = ทุกคนลบได้ · สวิตช์ปิด = ลบได้เฉพาะ tor
+//  - ค่าเริ่มต้นเมื่อยังไม่เคยตั้งค่า = ปิด (เฉพาะ tor)
+//  สถานะเก็บใน Script Properties คีย์ "deleteEnabled" ('1' = เปิด)
+// =============================================================
+const DELETE_ADMIN_USER_ = 'tor';
+function isDeleteAdmin_(username) {
+  return String(username || '').trim().toLowerCase() === DELETE_ADMIN_USER_;
+}
+function isDeleteEnabled_() {
+  return PropertiesService.getScriptProperties().getProperty('deleteEnabled') === '1';
+}
+function getDeleteSetting_() {
+  return { success: true, enabled: isDeleteEnabled_() };
+}
+function setDeleteSetting_(data) {
+  data = data || {};
+  if (!isDeleteAdmin_(data.username)) {
+    return { success: false, message: 'เฉพาะผู้ดูแล (tor) เท่านั้นที่เปิด/ปิดระบบลบได้' };
+  }
+  const on = (data.enabled === true || data.enabled === '1' || data.enabled === 1);
+  PropertiesService.getScriptProperties().setProperty('deleteEnabled', on ? '1' : '0');
+  return { success: true, enabled: on };
+}
+
 function saveLeave(data) {
   if (!data.name || !data.leaveType || !data.dateFrom || !data.dateTo) {
     return { success: false, message: 'ข้อมูลไม่ครบ' };
+  }
+  if (detailMissing_(data.leaveType, data.remark)) {
+    return { success: false, message: DETAIL_MISSING_MSG_ };
   }
 
   const newFrom   = normDate(data.dateFrom);
@@ -486,6 +527,10 @@ function saveLeaves(data) {
       results.push({ ok: false, message: 'ข้อมูลไม่ครบ' });
       return;
     }
+    if (detailMissing_(it.leaveType, it.remark)) {
+      results.push({ ok: false, message: DETAIL_MISSING_MSG_ });
+      return;
+    }
     const name = String(it.name).trim();
     const from = normDate(it.dateFrom), to = normDate(it.dateTo);
     const conflicts = (byName[name] || []).filter(function (c) { return from <= c.to && to >= c.from && leaveTypesConflict_(it.leaveType, c.type); });
@@ -518,6 +563,9 @@ function leaveConflictMessage_(name, conflicts) {
 }
 
 function deleteLeave(data) {
+  if (!isDeleteAdmin_(data.deletedBy) && !isDeleteEnabled_()) {
+    return { success: false, message: 'ระบบลบถูกปิดอยู่ ลบได้เฉพาะผู้ดูแล (tor)' };
+  }
   if (!data.name || !data.dateFrom || !data.dateTo) {
     return { success: false, message: 'ข้อมูลไม่ครบ' };
   }
@@ -554,8 +602,8 @@ function deleteLeave(data) {
 //    dept    = ชื่อแผนก ('ALL' หรือว่าง = ทุกแผนก)
 //    year    = ปี ค.ศ. 4 หลัก (ว่าง = ทุกปี)
 //    month   = '01'..'12' (ว่าง = ทุกเดือน)
-//    compact = '1' → ส่งเป็นอาร์เรย์ [name,dept,leaveType,dateFrom,dateTo]
-//              (เล็กกว่าออบเจกต์ราวครึ่งหนึ่ง และตัด remark/createdAt ทิ้ง)
+//    compact = '1' → ส่งเป็นอาร์เรย์ [name,dept,leaveType,dateFrom,dateTo,remark]
+//              (เล็กกว่าออบเจกต์ และตัด createdAt ทิ้ง · remark = รายละเอียด)
 //    nocache = '1' → ข้าม cache แล้วอ่านชีตใหม่ (ใช้กับปุ่มรีเฟรช)
 //
 //  Cache: เก็บทั้งชีตแบบย่อไว้ใน CacheService แบ่งเป็นก้อน ก้อนละ ≤ ~30,000 ตัวอักษร
@@ -586,7 +634,7 @@ function getLeaves(p) {
   }
 
   if (String(p.compact) === '1') {
-    return rows.map(function (r) { return [r[0], r[1], r[2], r[3], r[4]]; });
+    return rows.map(function (r) { return [r[0], r[1], r[2], r[3], r[4], r[5]]; });   // [5] = รายละเอียด (remark)
   }
   return rows.map(function (r) {
     return { name: r[0], dept: r[1], leaveType: r[2], dateFrom: r[3], dateTo: r[4], remark: r[5], createdAt: r[6] };

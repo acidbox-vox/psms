@@ -164,6 +164,9 @@ tbody td { padding: 9px 14px; font-size: 0.86em; color: var(--text); vertical-al
 .dept-tag { display: inline-block; padding: 2px 8px; border-radius: 5px; background: var(--bg2); font-size: 0.78em; color: var(--text2); border: 1px solid var(--border); }
 .days-pill { display: inline-block; padding: 2px 7px; border-radius: 5px; background: var(--bg); font-size: 0.78em; color: var(--text3); font-weight: 700; border: 1px solid var(--border); }
 .fw6 { font-weight: 600; }
+.detail-cell { min-width: 180px; max-width: 340px; white-space: normal; word-break: break-word; font-size: .92em; color: var(--text2); line-height: 1.5; }
+.del-toggle-on  { background: rgba(16,185,129,0.10) !important; border-color: rgba(16,185,129,0.45) !important; color: #059669 !important; }
+.del-toggle-off { background: rgba(239,68,68,0.08) !important; border-color: rgba(239,68,68,0.40) !important; color: #dc2626 !important; }
 .nowrap { white-space: nowrap; }
 
 .del-btn {
@@ -319,11 +322,12 @@ html.dark .del-modal-box, html.dark .modal-box { background: var(--surface) !imp
       </select>
     </div>
     <div class="sel-wrap search-wrap">
-      <input type="text" id="f-search" placeholder="🔍 ค้นหารายชื่อ..." oninput="applyFilters()" autocomplete="off">
+      <input type="text" id="f-search" placeholder="🔍 ค้นหา ชื่อ / วันที่ / รายละเอียด..." oninput="applyFilters()" autocomplete="off">
     </div>
     <button class="btn-sm btn-search" onclick="applyFilters()">🔍 แสดง</button>
     <button class="btn-sm" onclick="clearFilters()">✕ ล้าง</button>
     <button class="btn-sm" onclick="loadData(true)">🔄 รีเฟรช</button>
+    <button class="btn-sm" id="del-toggle" style="display:none" onclick="toggleDeleteSetting()" title="เฉพาะผู้ดูแล (tor) เปิด/ปิดระบบลบ">🔒 ระบบลบ</button>
     <button class="btn-sm btn-rpt" onclick="openReport('normal')">🖨️ รายงานปกติ</button>
     <button class="btn-sm btn-rpt-grouped" onclick="openReport('grouped')">📋 รายงานจัดระเบียบ</button>
   </div>
@@ -348,6 +352,7 @@ html.dark .del-modal-box, html.dark .modal-box { background: var(--surface) !imp
       <div class="del-info-row">👤 ชื่อ: <strong id="del-name">—</strong></div>
       <div class="del-info-row">🗂️ ประเภท: <strong id="del-type">—</strong></div>
       <div class="del-info-row">📅 วันที่: <strong id="del-range">—</strong></div>
+      <div class="del-info-row">📝 รายละเอียด: <strong id="del-detail">—</strong></div>
     </div>
     <div class="del-btn-row">
       <button class="del-cancel" onclick="closeDelModal()">ยกเลิก</button>
@@ -463,11 +468,69 @@ function buildYearOptions(data, selected) {
   if (sel.value !== keep) sel.value = '';
 }
 
+/* ══════════ สิทธิ์การลบ: tor ลบได้เสมอและเปิด/ปิดสวิตช์ได้ · สวิตช์เปิด = ทุกคนลบได้ · ปิด = เฉพาะ tor ══════════
+   (สิทธิ์จริงตรวจที่ฝั่ง Apps Script ด้วย — ฝั่งหน้าเว็บแค่ซ่อน/แสดงปุ่ม) */
+const CUR_USER = sessionStorage.getItem('username') || '';
+const IS_TOR = CUR_USER.trim().toLowerCase() === 'tor';
+let deleteEnabled = false;
+function canDelete() { return IS_TOR || deleteEnabled; }
+function updateDeleteUI() {
+  const b = document.getElementById('del-toggle');
+  if (b) {
+    b.style.display = IS_TOR ? '' : 'none';
+    b.innerText = deleteEnabled ? '🔓 ระบบลบ: เปิด (ทุกคนลบได้)' : '🔒 ระบบลบ: ปิด (เฉพาะ tor)';
+    b.className = 'btn-sm ' + (deleteEnabled ? 'del-toggle-on' : 'del-toggle-off');
+  }
+  if (typeof dataLoaded !== 'undefined' && dataLoaded && viewRows && viewRows.length) drawTable();
+}
+async function loadDeleteSetting() {
+  if (!API) return;
+  try {
+    const d = await (await fetch(API + '?action=getDeleteSetting&_=' + Date.now())).json();
+    if (d && typeof d.enabled === 'boolean') deleteEnabled = d.enabled;
+  } catch (e) {}
+  updateDeleteUI();
+}
+async function toggleDeleteSetting() {
+  if (!IS_TOR) return;
+  const next = !deleteEnabled, b = document.getElementById('del-toggle');
+  b.disabled = true;
+  try {
+    const res = await postRetry(API, { method:'POST', body: JSON.stringify({ action:'setDeleteSetting', username: CUR_USER, enabled: next }) });
+    const data = await res.json();
+    if (data && data.success) { deleteEnabled = !!data.enabled; showToast(deleteEnabled ? '🔓 เปิดระบบลบแล้ว (ทุกคนลบได้)' : '🔒 ปิดระบบลบแล้ว (เฉพาะ tor)', 'success'); }
+    else showToast('❌ ' + ((data && data.message) || 'ตั้งค่าไม่สำเร็จ (ถ้าเพิ่งแก้ Apps Script ต้อง Deploy เวอร์ชันใหม่)'), 'error');
+  } catch (e) { showToast('❌ เชื่อมต่อไม่ได้: ' + e.message, 'error'); }
+  b.disabled = false;
+  updateDeleteUI();
+}
+
+/* ══════════ ค้นหา: ชื่อ / แผนก / ประเภท / รายละเอียด / วันที่ (พิมพ์หลายคำได้ ต้องตรงทุกคำ) ══════════ */
+function searchTokens() { return String(document.getElementById('f-search').value || '').trim().toLowerCase().split(/\s+/).filter(Boolean); }
+function tokenAsISO(t) {
+  let m = t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (m) { let y=+m[1]; if (y>2400) y-=543; return `${y}-${String(+m[2]).padStart(2,'0')}-${String(+m[3]).padStart(2,'0')}`; }
+  m = t.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})$/);
+  if (m) { let y=+m[3]; if (y>2400) y-=543; return `${y}-${String(+m[2]).padStart(2,'0')}-${String(+m[1]).padStart(2,'0')}`; }
+  return '';
+}
+function rowMatchesSearch(r, tokens) {
+  const from = (r.dateFrom||'').slice(0,10), to = (r.dateTo||r.dateFrom||'').slice(0,10);
+  const hay = [r.name, r.dept, fmtType(r.leaveType), r.remark, thDate(r.dateFrom), thDate(r.dateTo), from, to].join(' ').toLowerCase();
+  return tokens.every(t => {
+    if (hay.includes(t)) return true;
+    const iso = tokenAsISO(t);   // พิมพ์เป็นวันที่เต็ม → ตรงถ้าวันนั้นอยู่ในช่วงของรายการ
+    return !!(iso && from && iso >= from && iso <= to);
+  });
+}
+
 window.onload = async function(){ await initPage(); if(window.Loader)Loader.hide(); };
 
 // แสดง placeholder ตั้งแต่แรก — ไม่ดึง leaves อัตโนมัติ
 async function initPage() {
   showPrompt();
+  updateDeleteUI();
+  loadDeleteSetting();   // ไม่รอ — สถานะระบบลบมาถึงเมื่อไหร่ค่อยแสดง/ซ่อนปุ่มลบ
   if (!API) return;
   const sel = document.getElementById('f-dept');
   const __note=function(){ if(window.psmsNote) psmsNote.apply(null,arguments); }, __why=function(e){ return window.psmsExplain?psmsExplain(e):String((e&&e.message)||e||''); };
@@ -551,7 +614,7 @@ async function fetchLeavesDirect(q, force) {
   if (q.month) p.set('month', q.month);
   if (force)   p.set('nocache','1');
   const raw = await (await fetch(API+'?'+p.toString())).json() || [];
-  return raw.map(a => Array.isArray(a) ? {name:a[0],dept:a[1],leaveType:a[2],dateFrom:a[3],dateTo:a[4]} : a);
+  return raw.map(a => Array.isArray(a) ? {name:a[0],dept:a[1],leaveType:a[2],dateFrom:a[3],dateTo:a[4],remark:a[5]||''} : a);
 }
 
 async function loadData(force) {
@@ -607,7 +670,7 @@ function renderRows() {
   const dept   = document.getElementById('f-dept').value;
   const month  = document.getElementById('f-month').value;
   const year   = document.getElementById('f-year').value;
-  const search = (document.getElementById('f-search').value || '').trim().toLowerCase();
+  const sTokens = searchTokens();
   if (!dept) { showPrompt(); return; }
 
   const deptFilter = dept === 'ALL' ? '' : dept;
@@ -637,9 +700,7 @@ function renderRows() {
         if (!found) return false;
       }
     }
-    if (search) {
-      if (!(r.name||'').toLowerCase().includes(search)) return false;
-    }
+    if (sTokens.length && !rowMatchesSearch(r, sTokens)) return false;
     return true;
   });
 
@@ -659,11 +720,12 @@ function renderRows() {
 
 // วาดตารางเฉพาะ `shown` แถวแรก (ทีละ 100) — ไม่สร้าง DOM นับหมื่นแถวพร้อมกัน
 function drawTable() {
-  let html = `<table><thead><tr><th>ชื่อ - นามสกุล</th><th>แผนก</th><th>ประเภท</th><th>วันที่ไป</th><th>วันที่กลับ</th><th>จำนวน</th><th></th></tr></thead><tbody>`;
+  const cd = canDelete();
+  let html = `<table><thead><tr><th>ชื่อ - นามสกุล</th><th>แผนก</th><th>ประเภท</th><th>รายละเอียด</th><th>วันที่ไป</th><th>วันที่กลับ</th><th>จำนวน</th>${cd?'<th></th>':''}</tr></thead><tbody>`;
   for (let pos = 0; pos < shown; pos++) {
     const r = viewRows[pos], idx = idxMap.get(r);
     const days=dayCount(r.dateFrom,r.dateTo), icon=TYPE_ICON[baseType(r.leaveType)]||'', badgeCls=`b-${slug(baseType(r.leaveType))}`, isNewest=pos===0;
-    html+=`<tr id="row-${idx}"><td class="fw6">${esc(r.name)}${isNewest?'<span class="new-badge">ใหม่</span>':''}</td><td><span class="dept-tag">${esc(r.dept||'-')}</span></td><td><span class="badge ${badgeCls}">${icon} ${esc(fmtType(r.leaveType))}</span></td><td class="nowrap">${thDate(r.dateFrom)}</td><td class="nowrap">${thDate(r.dateTo)}</td><td><span class="days-pill">${days} วัน</span></td><td><button class="del-btn" onclick="confirmDelete(${idx})">🗑️</button></td></tr>`;
+    html+=`<tr id="row-${idx}"><td class="fw6">${esc(r.name)}${isNewest?'<span class="new-badge">ใหม่</span>':''}</td><td><span class="dept-tag">${esc(r.dept||'-')}</span></td><td><span class="badge ${badgeCls}">${icon} ${esc(fmtType(r.leaveType))}</span></td><td class="detail-cell">${esc(r.remark)||'-'}</td><td class="nowrap">${thDate(r.dateFrom)}</td><td class="nowrap">${thDate(r.dateTo)}</td><td><span class="days-pill">${days} วัน</span></td>${cd?`<td><button class="del-btn" onclick="confirmDelete(${idx})">🗑️</button></td>`:''}</tr>`;
   }
   html += '</tbody></table>';
   if (shown < viewRows.length) {
@@ -675,7 +737,9 @@ function showMore() { shown = Math.min(shown + PAGE_SIZE, viewRows.length); draw
 
 let pendingDeleteIdx = -1;
 function confirmDelete(idx) {
+  if (!canDelete()) { showToast('❌ ระบบลบถูกปิด ลบได้เฉพาะผู้ดูแล (tor)','error'); return; }
   const r=allData[idx]; if (!r) return; pendingDeleteIdx=idx;
+  document.getElementById('del-detail').innerText=(r.remark||'').trim()||'-';
   document.getElementById('del-name').innerText=r.name;
   document.getElementById('del-type').innerText=(TYPE_ICON[baseType(r.leaveType)]||'')+' '+fmtType(r.leaveType);
   document.getElementById('del-range').innerText=thDate(r.dateFrom)+(r.dateFrom!==r.dateTo?' → '+thDate(r.dateTo):'');
@@ -684,12 +748,13 @@ function confirmDelete(idx) {
 function closeDelModal() { document.getElementById('del-modal').classList.remove('show'); pendingDeleteIdx=-1; }
 async function doDelete() {
   const r=allData[pendingDeleteIdx]; if (!r) return;
+  if (!canDelete()) { closeDelModal(); showToast('❌ ระบบลบถูกปิด ลบได้เฉพาะผู้ดูแล (tor)','error'); return; }
   document.getElementById('del-confirm-btn').disabled=true; document.getElementById('del-confirm-btn').innerText='⏳ กำลังลบ...';
   try {
     const res=await postRetry(API,{method:'POST',body:JSON.stringify({action:'deleteLeave',name:r.name,dept:r.dept,leaveType:r.leaveType,dateFrom:r.dateFrom,dateTo:r.dateTo,deletedBy:sessionStorage.getItem('username')||''})});
     const data=await res.json();
     if (data.success) { allData.splice(pendingDeleteIdx,1); rebuildIndex(); closeDelModal(); applyFilters(); showToast('🗑️ ลบรายการเรียบร้อย','success'); if(window.DataCache)DataCache.invalidate(); }
-    else { showToast('❌ '+(data.message||'ลบไม่สำเร็จ'),'error'); }
+    else { showToast('❌ '+(data.message||'ลบไม่สำเร็จ'),'error'); loadDeleteSetting(); }
   } catch(e) { showToast('❌ เชื่อมต่อไม่ได้: '+e.message,'error'); }
   document.getElementById('del-confirm-btn').disabled=false; document.getElementById('del-confirm-btn').innerText='🗑️ ยืนยันลบ';
 }
