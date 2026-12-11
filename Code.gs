@@ -15,6 +15,7 @@ function doGet(e) {
   else if (action === 'getLeaves')     result = getLeaves(e.parameter);
   else if (action === 'getStatusData') result = getStatusData();
   else if (action === 'getDeleteSetting') result = getDeleteSetting_();
+  else if (action === 'getVersion')    result = getDataVersion_();                  // เลขเวอร์ชันข้อมูลการลา — หน้าเว็บถามทุก ~30 วิ เพื่อรู้ว่ามีคนอื่นบันทึก/ลบ
   else result = { error: 'Unknown action: ' + action };
 
   return ContentService
@@ -39,6 +40,7 @@ function doPost(e) {
   else if (action === 'saveLeave')   result = withLeavesLock_(function () { return saveLeave(data); });
   else if (action === 'saveLeaves')  result = withLeavesLock_(function () { return saveLeaves(data); });
   else if (action === 'deleteLeave') result = withLeavesLock_(function () { return deleteLeave(data); });
+  else if (action === 'undoLeaves')  result = withLeavesLock_(function () { return undoLeaves(data); });
   else if (action === 'setDeleteSetting') result = setDeleteSetting_(data);
   else if (action === 'saveDepts')   result = saveDepts(data.depts);
   else result = { error: 'Unknown action: ' + action };
@@ -442,6 +444,81 @@ function setDeleteSetting_(data) {
   return { success: true, enabled: on };
 }
 
+// =============================================================
+//  เลขเวอร์ชันข้อมูลการลา: เปลี่ยนทุกครั้งที่ชีต Leaves ถูกแก้ (บันทึก/ลบ/ยกเลิก/แก้ชีตด้วยมือ)
+//  หน้าเว็บถาม getVersion ทุก ~30 วินาที ถ้าเลขเปลี่ยนจากที่จำไว้ → ดึงข้อมูลใหม่
+//  (เบามาก: อ่านค่าเดียว ไม่แตะชีต)
+// =============================================================
+const DATA_VERSION_KEY_ = 'dataVersion';
+function bumpDataVersion_() {
+  try { PropertiesService.getScriptProperties().setProperty(DATA_VERSION_KEY_, Date.now() + '-' + Math.floor(Math.random() * 1e6)); } catch (e) {}
+}
+function getDataVersion_() {
+  let v = '0';
+  try { v = PropertiesService.getScriptProperties().getProperty(DATA_VERSION_KEY_) || '0'; } catch (e) {}
+  return { success: true, version: v };
+}
+
+// =============================================================
+//  ยกเลิกการบันทึกทันที (Undo)
+//  - ตอนบันทึกสำเร็จ เซิร์ฟเวอร์ออก "โทเคนยกเลิก" ให้ เก็บใน CacheService 10 นาที
+//  - ยกเลิกได้เฉพาะ "คนที่บันทึกรายการนั้นเอง" และต้องมีโทเคน (จึงไม่ผ่านสวิตช์ระบบลบ และไม่เปิดช่องให้ลบรายการเก่า)
+//  - โทเคนใช้ได้ครั้งเดียว และการยกเลิกถูกบันทึกลง LeavesLog เหมือนการลบ
+// =============================================================
+const UNDO_TTL_SEC_ = 600;
+function makeUndoToken_(user, items) {
+  try {
+    const payload = JSON.stringify({ u: String(user || '').trim().toLowerCase(), items: items });
+    if (payload.length > 90000) return '';      // เกินขนาด CacheService → ไม่ออกโทเคน (บันทึกยังสำเร็จตามปกติ)
+    const t = Utilities.getUuid();
+    CacheService.getScriptCache().put('undo_' + t, payload, UNDO_TTL_SEC_);
+    return t;
+  } catch (e) { return ''; }
+}
+function undoLeaves(data) {
+  data = data || {};
+  const user = String(data.user || '').trim().toLowerCase();
+  const tokens = Array.isArray(data.tokens) ? data.tokens.slice(0, 300) : [];
+  if (!user || !tokens.length) return { success: false, message: 'ข้อมูลไม่ครบ', removed: [] };
+
+  const cache = CacheService.getScriptCache();
+  let todo = [];
+  tokens.forEach(function (t) {
+    const raw = cache.get('undo_' + t);
+    if (!raw) return;
+    let o; try { o = JSON.parse(raw); } catch (e) { return; }
+    if (!o || o.u !== user) return;            // ไม่ใช่เจ้าของรายการ
+    todo = todo.concat(o.items || []);
+    cache.remove('undo_' + t);                 // ใช้ได้ครั้งเดียว
+  });
+  if (!todo.length) return { success: false, message: 'ยกเลิกไม่ได้แล้ว (ยกเลิกได้ภายใน 10 นาทีหลังบันทึก และเฉพาะผู้บันทึก)', removed: [] };
+
+  const sheet = ensureLeavesSheet();
+  const rows = sheet.getDataRange().getValues();
+  const removed = [], del = [];
+  todo.forEach(function (it) {
+    for (let i = rows.length - 1; i >= 1; i--) {
+      if (del.indexOf(i) > -1) continue;
+      const r = rows[i];
+      if (!r[0]) continue;
+      if (String(r[0]).trim() === String(it.name).trim() &&
+          String(r[2]).trim() === String(it.leaveType).trim() &&
+          normDate(r[3]) === normDate(it.dateFrom) &&
+          normDate(r[4]) === normDate(it.dateTo) &&
+          String(r[7] || '').trim().toLowerCase() === user) {       // คีย์โดยคนนี้เท่านั้น
+        del.push(i); removed.push(it); break;
+      }
+    }
+  });
+  const tz = Session.getScriptTimeZone();
+  del.sort(function (a, b) { return b - a; });                      // ลบจากล่างขึ้นบน ดัชนีไม่เลื่อน
+  del.forEach(function (i) {
+    try { writeLeaveDeleteLog_(String(data.user).trim() + ' (ยกเลิกทันที)', sheet.getRange(i + 1, 1, 1, 8).getValues()[0], tz); } catch (e) {}
+    sheet.deleteRow(i + 1);
+  });
+  return { success: removed.length > 0, removed: removed, message: removed.length ? 'ยกเลิกการบันทึกแล้ว' : 'ไม่พบรายการที่จะยกเลิก' };
+}
+
 function saveLeave(data) {
   if (!data.name || !data.leaveType || !data.dateFrom || !data.dateTo) {
     return { success: false, message: 'ข้อมูลไม่ครบ' };
@@ -493,7 +570,10 @@ function saveLeave(data) {
     Utilities.formatDate(new Date(), tz, 'dd/MM/yyyy HH:mm:ss'),
     String(data.createdBy || '').trim()      // H = username ผู้คีย์
   ]);
-  return { success: true, message: 'บันทึกการจำหน่ายเรียบร้อย' };
+  return {
+    success: true, message: 'บันทึกการจำหน่ายเรียบร้อย',
+    undoToken: makeUndoToken_(data.createdBy, [{ name: data.name, dept: data.dept || '', leaveType: data.leaveType, dateFrom: normDate(data.dateFrom), dateTo: normDate(data.dateTo) }])
+  };
 }
 
 // บันทึกหลายรายการในคำขอเดียว (ใช้ lock ครั้งเดียว · อ่านชีตครั้งเดียว · เขียนครั้งเดียว)
@@ -521,6 +601,7 @@ function saveLeaves(data) {
   const stamp = Utilities.formatDate(new Date(), tz, 'dd/MM/yyyy HH:mm:ss');
   const results = [];
   const newRows = [];
+  const savedItems = [];
 
   items.forEach(function (it) {
     if (!it || !it.name || !it.leaveType || !it.dateFrom || !it.dateTo) {
@@ -543,13 +624,14 @@ function saveLeaves(data) {
       String(it.createdBy || data.createdBy || '').trim()
     ]);
     (byName[name] = byName[name] || []).push({ type: String(it.leaveType), from: from, to: to });
+    savedItems.push({ name: it.name, dept: it.dept || '', leaveType: it.leaveType, dateFrom: from, dateTo: to });
     results.push({ ok: true });
   });
 
   if (newRows.length) {
     sheet.getRange(lastRow + 1, 1, newRows.length, 8).setValues(newRows);
   }
-  return { success: true, saved: newRows.length, results: results };
+  return { success: true, saved: newRows.length, results: results, undoToken: savedItems.length ? makeUndoToken_(data.createdBy || (items[0] && items[0].createdBy), savedItems) : '' };
 }
 
 function leaveConflictMessage_(name, conflicts) {
@@ -775,6 +857,7 @@ function writeChunked_(cache, key, rows, ttl) {
 // ลบแค่ key "_n" ก็พอ — ไม่มี _n = miss ก้อนที่เหลือจะหมดอายุเอง
 function invalidateLeavesCache_() {
   try { CacheService.getScriptCache().remove(LEAVES_CACHE_KEY + '_n'); } catch (err) {}
+  bumpDataVersion_();     // ทุกครั้งที่ชีตการลาเปลี่ยน → เลขเวอร์ชันเปลี่ยน (หน้าเว็บของคนอื่นจะรู้ภายใน ~30 วินาที)
 }
 
 // ครอบ save/delete: ล็อกกันชนกับการเติม cache แล้วล้าง cache หลังเขียนชีตเสร็จ

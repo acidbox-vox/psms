@@ -14,6 +14,7 @@
 <script src="js/sound.js"></script>
 <script src="js/cache.js"></script>
 <script src="js/loader.js"></script>
+<script src="js/embed.js"></script>
 <script>(function(){if(!sessionStorage.getItem("loggedIn")){window.location.replace("login.html");}})()</script>
 <style>
 :root {
@@ -341,6 +342,25 @@ function showDetail(dateKey,list) {
 }
 function esc(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
 loadData().then(function(){if(window.Loader)Loader.hide();});
+// ซิงก์กับ app.html
+window.psmsRefresh = function () { if (calBuilt) return loadMonth(true); };
+const lvKey = function (r) { return [r.name, r.dept || '', r.leaveType, r.dateFrom, r.dateTo].join('|'); };
+window.psmsApplyAdded = function (items) {
+  if (!calBuilt || !items || !items.length) return;
+  let n = 0;
+  items.forEach(function (it) {
+    if (leaves.some(function (r) { return lvKey(r) === lvKey(it); })) return;      // มีอยู่แล้ว (เช่น ยืนยันหลังแสดงชั่วคราว) ไม่ใส่ซ้ำ
+    leaves.push(Object.assign({ __ins: true }, it)); n++;
+    if (it.dept) knownDepts.add(it.dept);
+  });
+  if (n) { fillDeptOptions(); buildCalendar(); }
+};
+window.psmsApplyRemoved = function (items, onlyInserted) {
+  if (!calBuilt || !items || !items.length) return;
+  const gone = new Set(items.map(lvKey)), before = leaves.length;
+  leaves = leaves.filter(function (r) { return !(gone.has(lvKey(r)) && (!onlyInserted || r.__ins)); });
+  if (leaves.length !== before) buildCalendar();
+};
 </script>
 
 <button id="dm-btn" title="สลับ Dark/Light Mode" aria-label="Toggle dark mode">🌙</button>

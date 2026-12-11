@@ -14,6 +14,7 @@
 <script src="js/sound.js"></script>
 <script src="js/cache.js"></script>
 <script src="js/loader.js"></script>
+<script src="js/embed.js"></script>
 <script>(function(){if(!sessionStorage.getItem("loggedIn")){window.location.replace("login.html");}})()</script>
 <style>
 :root {
@@ -167,6 +168,12 @@ tbody td { padding: 9px 14px; font-size: 0.86em; color: var(--text); vertical-al
 .del-col { width: 44px; min-width: 44px; padding-left: 10px !important; padding-right: 4px !important; position: sticky; left: 0; z-index: 2; background: var(--surface); }
 thead th.del-col { background: var(--bg2, var(--surface)); z-index: 3; }
 tbody tr:hover td.del-col { background: var(--surface); }
+.pend-chip { margin-left: 6px; font-size: .7em; font-weight: 700; padding: 2px 8px; border-radius: 10px; background: rgba(245,158,11,0.14); color: #b45309; white-space: nowrap; animation: pendPulse 1s ease-in-out infinite; }
+html.dark .pend-chip { color: #fbbf24; }
+@keyframes pendPulse { 0%,100% { opacity: .55; } 50% { opacity: 1; } }
+tr.rowflash td { animation: rowFlash 3s ease-out; }
+@keyframes rowFlash { 0% { background: rgba(250,204,21,0.40); } 100% { background: transparent; } }
+tr.rowpend td { opacity: .78; }
 .detail-cell { min-width: 170px; max-width: 280px; white-space: normal; word-break: break-word; font-size: .92em; color: var(--text2); line-height: 1.5; }
 .del-toggle-on  { background: rgba(16,185,129,0.10) !important; border-color: rgba(16,185,129,0.45) !important; color: #059669 !important; }
 .del-toggle-off { background: rgba(239,68,68,0.08) !important; border-color: rgba(239,68,68,0.40) !important; color: #dc2626 !important; }
@@ -471,6 +478,49 @@ function buildYearOptions(data, selected) {
   if (sel.value !== keep) sel.value = '';
 }
 
+/* ══════════ ซิงก์กับ app.html: รับรายการใหม่/รีเฟรชเงียบๆ โดยไม่ล้างตาราง ══════════ */
+const rowKey = r => [r.name, r.dept||'', r.leaveType, r.dateFrom, r.dateTo].join('|');
+let flashKeys = new Set(), isShown = false;
+function clearFlashLater() { setTimeout(function () { flashKeys = new Set(); }, 3300); }
+window.psmsShown  = function () { isShown = true; if (flashKeys.size && dataLoaded) { renderRows(); clearFlashLater(); } };   // เพิ่งเปิดแท็บ → ให้แถวใหม่กะพริบตอนนี้
+window.psmsHidden = function () { isShown = false; };
+window.psmsRefresh = async function () {
+  if (!dataLoaded || pendingDeleteIdx !== -1) return;       // ยังไม่เคยแสดง หรือกำลังเปิดหน้าต่างยืนยันลบ → ไม่แตะ
+  const key = queryKey(), q = currentQuery(), seq = ++reqSeq;
+  try {
+    const rows = window.DataCache ? await DataCache.getLeavesFiltered(q, true) : await fetchLeavesDirect(q, true);
+    if (seq !== reqSeq || pendingDeleteIdx !== -1) return;
+    const had = new Set(allData.map(rowKey));
+    const fresh = rows.filter(r => !had.has(rowKey(r)));      // แถวที่ "เพิ่งมี" — ที่เราบันทึกเองมีอยู่แล้ว จึงไม่นับ
+    allData = rows; loadedKey = key; rebuildIndex();
+    if (fresh.length) {
+      flashKeys = new Set(fresh.map(rowKey));
+      renderRows();
+      if (isShown) clearFlashLater();
+      try { if (window.psms) psms.emit('newrows', { n: fresh.length }); } catch (e) {}
+    } else renderRows();
+  } catch (e) {}
+};
+// รายการที่เมนู 1 เพิ่งบันทึก: pending=true คือยังรอเซิร์ฟเวอร์ยืนยัน (แสดงป้าย "กำลังบันทึก") ถ้ายืนยันแล้วเอาป้ายออก
+window.psmsApplyAdded = function (items, pending) {
+  if (!dataLoaded || pendingDeleteIdx !== -1 || !items || !items.length) return;
+  let n = 0;
+  items.forEach(it => {
+    const ex = allData.find(r => rowKey(r) === rowKey(it));
+    if (ex) { if (!pending && ex.__pending) { delete ex.__pending; n++; } }
+    else { const c = Object.assign({}, it); c.__ins = true; if (pending) c.__pending = true; allData.push(c); n++; }
+  });
+  if (n) { rebuildIndex(); renderRows(); }
+};
+// onlyInserted=true (บันทึกไม่สำเร็จ): เอาออกเฉพาะแถวที่หน้านี้ใส่เองชั่วคราว ไม่แตะแถวจริงจากชีต · false (ยกเลิกการบันทึกสำเร็จ): เอาออกจริง
+window.psmsApplyRemoved = function (items, onlyInserted) {
+  if (!dataLoaded || pendingDeleteIdx !== -1 || !items || !items.length) return;
+  const gone = new Set(items.map(rowKey));
+  const before = allData.length;
+  allData = allData.filter(r => !(gone.has(rowKey(r)) && (!onlyInserted || r.__ins)));
+  if (allData.length !== before) { rebuildIndex(); renderRows(); }
+};
+
 /* ══════════ สิทธิ์การลบ: tor ลบได้เสมอและเปิด/ปิดสวิตช์ได้ · สวิตช์เปิด = ทุกคนลบได้ · ปิด = เฉพาะ tor ══════════
    (สิทธิ์จริงตรวจที่ฝั่ง Apps Script ด้วย — ฝั่งหน้าเว็บแค่ซ่อน/แสดงปุ่ม) */
 const CUR_USER = sessionStorage.getItem('username') || '';
@@ -730,7 +780,7 @@ function drawTable() {
   for (let pos = 0; pos < shown; pos++) {
     const r = viewRows[pos], idx = idxMap.get(r);
     const days=dayCount(r.dateFrom,r.dateTo), icon=TYPE_ICON[baseType(r.leaveType)]||'', badgeCls=`b-${slug(baseType(r.leaveType))}`, isNewest=pos===0;
-    html+=`<tr id="row-${idx}">${cd?`<td class="del-col"><button class="del-btn" onclick="confirmDelete(${idx})" title="ลบรายการ">🗑️</button></td>`:''}<td class="fw6">${esc(r.name)}${isNewest?'<span class="new-badge">ใหม่</span>':''}</td><td><span class="dept-tag">${esc(r.dept||'-')}</span></td><td><span class="badge ${badgeCls}">${icon} ${esc(fmtType(r.leaveType))}</span></td><td class="detail-cell">${esc(r.remark)||'-'}</td><td class="nowrap">${thDate(r.dateFrom)}</td><td class="nowrap">${thDate(r.dateTo)}</td><td><span class="days-pill">${days} วัน</span></td></tr>`;
+    html+=`<tr id="row-${idx}" class="${flashKeys.has(rowKey(r))?'rowflash ':''}${r.__pending?'rowpend':''}">${cd?(r.__pending?'<td class="del-col"></td>':`<td class="del-col"><button class="del-btn" onclick="confirmDelete(${idx})" title="ลบรายการ">🗑️</button></td>`):''}<td class="fw6">${esc(r.name)}${r.__pending?'<span class="pend-chip">กำลังบันทึก</span>':''}${isNewest?'<span class="new-badge">ใหม่</span>':''}</td><td><span class="dept-tag">${esc(r.dept||'-')}</span></td><td><span class="badge ${badgeCls}">${icon} ${esc(fmtType(r.leaveType))}</span></td><td class="detail-cell">${esc(r.remark)||'-'}</td><td class="nowrap">${thDate(r.dateFrom)}</td><td class="nowrap">${thDate(r.dateTo)}</td><td><span class="days-pill">${days} วัน</span></td></tr>`;
   }
   html += '</tbody></table>';
   if (shown < viewRows.length) {

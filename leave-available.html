@@ -14,6 +14,7 @@
 <script src="js/sound.js"></script>
 <script src="js/cache.js"></script>
 <script src="js/loader.js"></script>
+<script src="js/embed.js"></script>
 <script>(function(){if(!sessionStorage.getItem("loggedIn")){window.location.replace("login.html");}})()</script>
 <style>
 :root {
@@ -285,6 +286,32 @@ async function loadMonthLeaves(force) {
   } catch(e) { if (seq === loadSeq) document.getElementById('result-area').innerHTML=`<div class="empty-state"><div class="ei">❌</div><p>โหลดข้อมูลการลาไม่สำเร็จ: ${esc(window.psmsExplain?psmsExplain(e):e.message)}</p><button class="btn-sm" style="margin-top:12px" onclick="loadMonthLeaves(true)">🔄 ลองใหม่</button></div>`; }
 }
 function onMonthChange() { loadMonthLeaves(false); }
+// ซิงก์กับ app.html (รีเฟรชเงียบๆ ไม่ล้างผลที่แสดงอยู่)
+window.psmsRefresh = async function () {
+  if (typeof deptMap === 'undefined' || !deptMap || !Object.keys(deptMap).length) return;
+  const parts = document.getElementById('f-month').value.split('-'), seq = ++loadSeq;
+  try {
+    const rows = window.DataCache ? await DataCache.getLeavesFiltered({year:parts[0], month:parts[1]}, true) : null;
+    if (!rows || seq !== loadSeq) return;
+    allLeaves = rows; applyFilter();
+  } catch (e) {}
+};
+const lvKey = function (r) { return [r.name, r.dept || '', r.leaveType, r.dateFrom, r.dateTo].join('|'); };
+window.psmsApplyAdded = function (items) {
+  if (typeof deptMap === 'undefined' || !deptMap || !Object.keys(deptMap).length || !items || !items.length) return;
+  let n = 0;
+  items.forEach(function (it) {
+    if (allLeaves.some(function (r) { return lvKey(r) === lvKey(it); })) return;
+    allLeaves.push(Object.assign({ __ins: true }, it)); n++;
+  });
+  if (n) applyFilter();
+};
+window.psmsApplyRemoved = function (items, onlyInserted) {
+  if (typeof deptMap === 'undefined' || !deptMap || !Object.keys(deptMap).length || !items || !items.length) return;
+  const gone = new Set(items.map(lvKey)), before = allLeaves.length;
+  allLeaves = allLeaves.filter(function (r) { return !(gone.has(lvKey(r)) && (!onlyInserted || r.__ins)); });
+  if (allLeaves.length !== before) applyFilter();
+};
 function applyFilter() {
   const deptFilter=document.getElementById('f-dept').value, monthVal=document.getElementById('f-month').value;
   const [sy,sm]=monthVal.split('-').map(Number);

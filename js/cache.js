@@ -310,7 +310,11 @@
   else _addRefreshButton();
 
   // invalidate เมื่อมีการบันทึก/ลบการลา (ล้างเฉพาะข้อมูลการลา — แผนกไม่เปลี่ยน)
-  function invalidate() { _clear(); }
+  function invalidate() {
+    _clear();
+    // อยู่ใน app.html (iframe) → บอกหน้าหลักว่าข้อมูลการลาเปลี่ยน เพื่อให้เมนูอื่นอัปเดตตาม
+    try { if (global.psms && global.psms.emit) global.psms.emit('changed'); } catch (e) {}
+  }
 
   // ล้างทุกอย่างรวมแผนก — ใช้ตอนออกจากระบบ
   function clearAll() {

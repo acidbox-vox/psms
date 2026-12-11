@@ -14,6 +14,7 @@
 <script src="js/sound.js"></script>
 <script src="js/cache.js"></script>
 <script src="js/loader.js"></script>
+<script src="js/embed.js"></script>
 <script>(function(){if(!sessionStorage.getItem("loggedIn")){window.location.replace("login.html");}})()</script>
 <style>
 :root {
@@ -279,6 +280,9 @@ select:disabled { opacity: 0.4; cursor: not-allowed; }
 #saved-bar .sb-txt small { color:#047857; opacity:.85; }
 #saved-bar a.sb-go { background:#059669; color:#fff; text-decoration:none; font-weight:700; padding:9px 16px; border-radius:10px; white-space:nowrap; font-family:inherit; }
 #saved-bar a.sb-go:hover { background:#047857; }
+#saved-bar button.sb-undo { background:transparent; border:1.5px solid #059669; color:#047857; font-weight:700; padding:8px 14px; border-radius:10px; cursor:pointer; font-family:inherit; white-space:nowrap; }
+#saved-bar button.sb-undo.arm { background:#dc2626; border-color:#dc2626; color:#fff; }
+html.dark #saved-bar button.sb-undo { color:#6ee7b7; border-color:#6ee7b7; }
 #saved-bar button.sb-x { background:none; border:none; color:#047857; font-size:1.1em; cursor:pointer; padding:4px 6px; }
 html.dark #saved-bar { color:#6ee7b7; } html.dark #saved-bar .sb-txt small { color:#6ee7b7; }
 #multi-progress {
@@ -695,7 +699,40 @@ function queuePopup_(kind, title, msg) {
   if (btn) btn.onclick = () => ov.remove();
   if (kind === 'ok') setTimeout(() => { if (ov.isConnected) ov.remove(); }, 2500);
 }
+/* ── จุดส่งบันทึกกลาง: ทุกโหมดบันทึกผ่านฟังก์ชันนี้ ──
+   ก่อนส่ง   → บอก app.html ให้เมนูอื่นแสดงรายการนี้ทันที (ป้าย "กำลังบันทึก")
+   หลังตอบ   → รายการที่ไม่สำเร็จ (ซ้ำ/ข้อมูลไม่ครบ/เน็ตหลุด) ให้เมนูอื่นเอาออกคืน
+   เก็บโทเคนยกเลิก (undoToken) ที่เซิร์ฟเวอร์ออกให้ ไว้ใช้กับปุ่ม "ยกเลิกการบันทึก" */
+let savedTokens = [];
+function psmsSlim_(it) { return { name:it.name, dept:it.dept||'', leaveType:it.leaveType, dateFrom:it.dateFrom, dateTo:it.dateTo, remark:it.remark||'' }; }
+function psmsPeek_(opts) {
+  try {
+    const b = JSON.parse((opts && opts.body) || '{}');
+    if (b.action === 'saveLeave')  return { kind:'one',   items:[psmsSlim_(b)] };
+    if (b.action === 'saveLeaves') return { kind:'batch', items:(b.items||[]).map(psmsSlim_) };
+  } catch (e) {}
+  return null;
+}
 async function postRetry(url, opts) {
+  const peek = psmsPeek_(opts);
+  if (peek && window.psms) psms.emit('pending', { items: peek.items });
+  let r;
+  try { r = await postRetryCore_(url, opts); }
+  catch (e) { if (peek && window.psms) psms.emit('failed', { items: peek.items }); throw e; }
+  if (peek) {
+    try {
+      const d = await r.clone().json();
+      if (d && d.undoToken) savedTokens.push(d.undoToken);
+      let failed = [];
+      if (peek.kind === 'one') { if (!(d && d.success)) failed = peek.items; }
+      else if (d && Array.isArray(d.results) && d.results.length === peek.items.length) failed = peek.items.filter((_, i) => !d.results[i].ok);
+      else if (!(d && d.success)) failed = peek.items;
+      if (failed.length && window.psms) psms.emit('failed', { items: failed });
+    } catch (e) { if (window.psms) psms.emit('failed', { items: peek.items }); }
+  }
+  return r;
+}
+async function postRetryCore_(url, opts) {
   const MAX = 6;
   let r, data = null, queued = false;
   for (let attempt = 0; attempt < MAX; attempt++) {
@@ -773,12 +810,61 @@ let leavesByDept = {};              // แผนก → รายการลา
 const deptReq = {};                 // คำขอที่กำลังบินอยู่ (กันยิงซ้ำ)
 let leavesLoadPromise = Promise.resolve();
 function rebuildAllLeaves() { allLeaves = [].concat(...Object.values(leavesByDept)); if (typeof dateMode !== 'undefined' && dateMode==='pick') renderPick(); if (typeof refreshDayPopupIfOpen === 'function') refreshDayPopupIfOpen(); }
-function addLeaveLocal(item) { if (leavesByDept[item.dept]) leavesByDept[item.dept].push(item); allLeaves.push(item); savedBatch.push(item); }
+function addLeaveLocal(item) {
+  if (leavesByDept[item.dept]) leavesByDept[item.dept].push(item); allLeaves.push(item); savedBatch.push(item);
+  // บอก app.html ให้เมนูอื่น (สถานะ/ปฏิทิน/กำลังพลว่าง) ใส่รายการนี้ทันที
+  try { if (window.psms) psms.emit('added', { item: { name:item.name, dept:item.dept, leaveType:item.leaveType, dateFrom:item.dateFrom, dateTo:item.dateTo, remark:item.remark||'' } }); } catch(e) {}
+}
+// เมนูอื่นบันทึก/ลบรายการ → ทิ้งประวัติของแผนกที่โหลดไว้แล้วดึงใหม่ (ไม่งั้นเช็ควันซ้ำจะใช้ข้อมูลเก่า)
+window.psmsRefresh = function () {
+  const ds = Object.keys(leavesByDept);
+  if (!ds.length) return;
+  leavesByDept = {}; allLeaves = [];
+  loadDeptLeaves(ds);
+};
 
 /* ── แถบ "บันทึกสำเร็จ → ไปดูในเมนู 2 สถานะจำหน่าย" ──
    savedBatch = รายการที่เซิร์ฟเวอร์ยืนยันว่าบันทึกแล้วในการกดบันทึกครั้งล่าสุด (addLeaveLocal เรียกเฉพาะตอนสำเร็จ)
    ลิงก์พาไปหน้าสถานะโดยตั้งแผนก/เดือน/ปี/ชื่อ ให้ตรงกับที่เพิ่งบันทึก และสั่งอ่านชีตใหม่ (fresh=1) ไม่ใช้ cache */
 let savedBatch = [];
+let undoExpiry = null, undoArmed = false;
+/* ── ยกเลิกการบันทึกครั้งล่าสุด (กด 2 ครั้งเพื่อยืนยัน) ──
+   เซิร์ฟเวอร์ยอมให้เฉพาะผู้บันทึกเอง ภายใน 10 นาที และเฉพาะรายการจากโทเคนนั้น (ไม่ผ่านสวิตช์ระบบลบ) */
+async function undoSaved() {
+  const btn = document.getElementById('sb-undo');
+  if (!savedTokens.length) { if (btn) btn.remove(); return; }
+  if (!undoArmed) {
+    undoArmed = true;
+    if (btn) { btn.classList.add('arm'); btn.textContent = 'แน่ใจไหม? กดอีกครั้งเพื่อยกเลิก'; }
+    setTimeout(function () { undoArmed = false; const b = document.getElementById('sb-undo'); if (b) { b.classList.remove('arm'); b.textContent = '↩ ยกเลิกการบันทึก'; } }, 4000);
+    return;
+  }
+  undoArmed = false;
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ กำลังยกเลิก...'; }
+  try {
+    const r = await postRetry(API, { method:'POST', body: JSON.stringify({ action:'undoLeaves', tokens: savedTokens, user: CUR_USER }) });
+    const d = await r.json();
+    if (d && d.success) {
+      const key = x => [x.name, x.dept||'', x.leaveType, x.dateFrom, x.dateTo].join('|');
+      const gone = new Set((d.removed||[]).map(key));
+      Object.keys(leavesByDept).forEach(k => { leavesByDept[k] = leavesByDept[k].filter(x => !gone.has(key(x))); });
+      allLeaves = allLeaves.filter(x => !gone.has(key(x)));
+      savedBatch = savedBatch.filter(x => !gone.has(key(x)));
+      savedTokens = [];
+      try { if (window.psms) psms.emit('removed', { items: d.removed }); } catch (e) {}
+      if (window.DataCache) DataCache.invalidate();
+      if (typeof rebuildAllLeaves === 'function') rebuildAllLeaves();
+      hideSavedBar();
+      showToast('↩ ยกเลิกการบันทึกแล้ว ' + (d.removed||[]).length + ' รายการ', 'success');
+    } else {
+      showToast('❌ ' + ((d && d.message) || 'ยกเลิกไม่สำเร็จ'), 'error');
+      if (btn) { btn.disabled = false; btn.textContent = '↩ ยกเลิกการบันทึก'; }
+    }
+  } catch (e) {
+    showToast('❌ ยกเลิกไม่สำเร็จ: ' + e.message, 'error');
+    if (btn) { btn.disabled = false; btn.textContent = '↩ ยกเลิกการบันทึก'; }
+  }
+}
 function hideSavedBar() { const el=document.getElementById('saved-bar'); if(el){ el.className=''; el.innerHTML=''; } }
 function showSavedBar() {
   const el=document.getElementById('saved-bar'); if(!el) return;
@@ -789,7 +875,10 @@ function showSavedBar() {
   if (names.length===1) p.set('q', names[0]);
   const who = names.length===1 ? esc(names[0]) : `${names.length} คน`;
   el.innerHTML=`<div class="sb-txt"><b>✅ บันทึกสำเร็จ ${b.length} รายการ · ${who}</b><small>กดเพื่อเปิดเมนู 2 สถานะจำหน่าย ตรวจว่าข้อมูลเข้าระบบจริง (อ่านจากชีตใหม่)</small></div>`+
-    `<a class="sb-go" href="leave-status.html?${esc(p.toString())}">🔎 ดูในสถานะจำหน่าย →</a><button class="sb-x" type="button" onclick="hideSavedBar()" title="ปิด">✕</button>`;
+    `<a class="sb-go" href="leave-status.html?${esc(p.toString())}">🔎 ดูในสถานะจำหน่าย →</a>`+
+    (savedTokens.length ? `<button class="sb-undo" id="sb-undo" type="button" onclick="undoSaved()">↩ ยกเลิกการบันทึก</button>` : '')+
+    `<button class="sb-x" type="button" onclick="hideSavedBar()" title="ปิด">✕</button>`;
+  clearTimeout(undoExpiry); undoExpiry = setTimeout(function(){ savedTokens = []; const u=document.getElementById('sb-undo'); if (u) u.remove(); }, 9.5*60*1000);   // โทเคนบนเซิร์ฟเวอร์หมดอายุ 10 นาที
   el.className='show';
 }
 async function fetchDeptLeaves(d) {
@@ -1378,7 +1467,7 @@ function updatePreviewBasic() {
   } else { box.className=''; }
 }
 async function doSave() {
-  savedBatch=[]; hideSavedBar();
+  savedBatch=[]; savedTokens=[]; hideSavedBar();
   try { if (currentMode==='single') await doSaveSingle(); else if (currentMode==='other') await doSaveOther(); else await doSaveMulti(); }
   finally { showSavedBar(); }
 }
@@ -1810,7 +1899,7 @@ function renderImportTable() {
   btn.innerHTML = okCount>0 ? `💾 บันทึก ${okCount} รายการที่พร้อม` : `💾 บันทึกรายการที่ผ่านการตรวจสอบ`;
 }
 async function doSaveImport() {
-  savedBatch=[]; hideSavedBar();
+  savedBatch=[]; savedTokens=[]; hideSavedBar();
   const toSave = importRows.map((r,i)=>({...r, idx:i})).filter(r=>r.status==='ok');
   if (!toSave.length) return;
   const btn = document.getElementById('btn-save-import'); btn.disabled=true;

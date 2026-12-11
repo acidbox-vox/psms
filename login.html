@@ -414,7 +414,7 @@ async function doLogin(ev){
       document.getElementById('successUnit').textContent = data.name;
       document.getElementById('successOverlay').classList.add('show');
 
-      setTimeout(() => { window.location.href = 'index.html'; }, 600);
+      setTimeout(() => { window.location.href = 'app.html'; }, 600);
     } else {
       flagField(elUser); flagField(elPass);
       showError(data.message || 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง');

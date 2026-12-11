@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ระบบจำหน่ายบุคลากร</title>
+<link rel="preconnect" href="https://script.google.com" crossorigin>
+<link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<noscript><link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;600;700;800&display=swap" rel="stylesheet"></noscript>
+<script>
+// Auth guard — ยังไม่ล็อกอินให้กลับหน้าล็อกอิน
+(function(){ if(!sessionStorage.getItem('loggedIn')) window.location.replace('login.html'); })();
+// ธีมตั้งต้นก่อนวาดหน้า (กันจอวาบขาวตอนเปิดโหมดมืด)
+(function(){ try{ if(localStorage.getItem('theme')==='dark') document.documentElement.classList.add('dark'); }catch(e){} })();
+</script>
+<script src="js/api-config.js"></script>
+<script src="js/cache.js"></script>
+<style>
+:root {
+  --bg: #f4f6fb; --bg2: #eef1f8; --surface: #ffffff; --surface-hover: #f8faff;
+  --border: #e2e8f0; --border-hover: #c7d4e8;
+  --text: #1a2340; --text2: #5a6a8a; --text3: #9aaac0;
+  --blue: #3b7cf4; --blue-light: rgba(59,124,244,0.08);
+  --green: #10b981; --green-light: rgba(16,185,129,0.08);
+  --purple: #7c3aed; --purple-light: rgba(124,58,237,0.08);
+  --teal: #0d9488; --teal-light: rgba(13,148,136,0.08);
+  --shadow: 0 2px 12px rgba(26,35,64,0.07); --shadow-hover: 0 8px 32px rgba(26,35,64,0.13);
+}
+html.dark {
+  --bg: #0f1117; --bg2: #161b27; --surface: #1c2133; --surface-hover: #232a40;
+  --border: #2a3352; --border-hover: #3a4a6e;
+  --text: #e8edf8; --text2: #8a9abf; --text3: #4a5a7a;
+  --shadow: 0 2px 12px rgba(0,0,0,0.4); --shadow-hover: 0 8px 32px rgba(0,0,0,0.55);
+  --blue-light: rgba(59,124,244,0.15); --green-light: rgba(16,185,129,0.12);
+  --purple-light: rgba(124,58,237,0.15); --teal-light: rgba(13,148,136,0.12);
+}
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; }
+body { font-family: 'Sarabun', sans-serif; background: var(--bg); color: var(--text); overflow: hidden; transition: background-color .35s ease, color .35s ease; }
+#psms-refresh-btn { display: none !important; }
+
+/* ── หัวหน้า: แบรนด์ + เมนู 1–4 + เครื่องมือ ── */
+#hdr { position: fixed; top: 0; left: 0; right: 0; z-index: 50; background: var(--surface); border-bottom: 1.5px solid var(--border); box-shadow: var(--shadow); transition: background-color .35s ease, border-color .35s ease; padding-top: env(safe-area-inset-top); }
+#hdr::before { content: ''; display: block; height: 3px; background: linear-gradient(90deg, var(--blue), var(--purple), var(--teal)); }
+.hrow { display: flex; align-items: center; gap: 10px; padding: 6px 12px 0; max-width: 1180px; margin: 0 auto; flex-wrap: wrap; }
+.brand { display: flex; align-items: center; gap: 9px; min-width: 0; padding-bottom: 6px; }
+.brand img { width: 30px; height: 30px; object-fit: contain; flex-shrink: 0; }
+.brand b { display: block; font-size: .95em; font-weight: 800; letter-spacing: -.01em; white-space: nowrap; }
+.brand small { display: block; font-size: .68em; color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 170px; }
+#tabs { display: flex; gap: 4px; flex: 1; justify-content: center; min-width: 0; }
+.tab { display: flex; align-items: center; gap: 7px; padding: 9px 14px 8px; border: none; border-bottom: 3px solid transparent; border-radius: 10px 10px 0 0; background: transparent; color: var(--text2); font-family: inherit; font-size: .88em; font-weight: 700; cursor: pointer; position: relative; white-space: nowrap; transition: background-color .2s, color .2s, border-color .2s; }
+.tab:hover { background: var(--bg2); color: var(--text); }
+.tab.on { color: var(--text); background: var(--c-l); border-bottom-color: var(--c); }
+.tab .ic { font-size: 1.15em; line-height: 1; }
+.tab .num { font-size: .72em; font-weight: 800; color: var(--text3); }
+.tab.on .num { color: var(--c); }
+.tab .dot { display: none; min-width: 17px; height: 17px; padding: 0 5px; border-radius: 9px; background: #ef4444; color: #fff; font-size: .68em; font-weight: 800; align-items: center; justify-content: center; animation: pop .35s cubic-bezier(.22,.68,0,1.6); }
+.tab.hasdot .dot { display: inline-flex; }
+@keyframes pop { from { transform: scale(.3); } to { transform: scale(1); } }
+.tab .wd { display: none; width: 6px; height: 6px; border-radius: 50%; background: var(--c); animation: pulse 1s ease-in-out infinite; }
+.tab.wait .wd { display: inline-block; }
+@keyframes pulse { 0%,100% { opacity: .25; transform: scale(.8); } 50% { opacity: 1; transform: scale(1.1); } }
+.tools { display: flex; align-items: center; gap: 8px; padding-bottom: 6px; margin-left: auto; }
+#sync { font-size: .7em; color: var(--text3); white-space: nowrap; }
+.tbtn { height: 34px; border-radius: 17px; border: 1.5px solid var(--border); background: var(--surface); color: var(--text2); font-family: inherit; font-size: .78em; font-weight: 700; cursor: pointer; display: flex; align-items: center; gap: 5px; padding: 0 12px; transition: all .2s; }
+.tbtn:hover { border-color: var(--border-hover); color: var(--text); }
+#dm { width: 34px; padding: 0; justify-content: center; font-size: 16px; }
+
+/* ── เส้น loader ใต้เมนู ── */
+#barwrap { position: absolute; left: 0; right: 0; bottom: -3px; height: 3px; pointer-events: none; overflow: hidden; }
+#bar { height: 3px; width: 0; background: linear-gradient(90deg, var(--blue), var(--purple), var(--teal)); border-radius: 0 3px 3px 0; transition: width .6s cubic-bezier(.22,.68,0,1), opacity .5s ease; }
+#bar.run::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255,255,255,.55), transparent); animation: sheen 1.1s linear infinite; }
+@keyframes sheen { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+
+/* ── ป้ายสถานะการโหลดเล็กๆ ── */
+#st { position: fixed; left: 50%; transform: translate(-50%, -6px); top: calc(var(--hh, 88px) + 8px); z-index: 60; padding: 5px 14px; border-radius: 18px; background: var(--surface); border: 1.5px solid var(--border); box-shadow: var(--shadow-hover); font-size: .74em; font-weight: 700; color: var(--text2); white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .3s, transform .3s; display: flex; align-items: center; gap: 7px; }
+#st.show { opacity: 1; transform: translate(-50%, 0); }
+#st .sp { width: 11px; height: 11px; border: 2px solid var(--border); border-top-color: var(--blue); border-radius: 50%; animation: spin .7s linear infinite; }
+#st.ok .sp { display: none; }
+#st.ok { color: var(--green); }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ── พื้นที่แสดงหน้าเมนู ── */
+#stage { position: fixed; left: 0; right: 0; bottom: 0; top: var(--hh, 88px); background: var(--bg); }
+#stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--bg); visibility: hidden; pointer-events: none; color-scheme: normal; }
+#stage iframe.act { visibility: visible; pointer-events: auto; z-index: 2; }
+
+/* ── มือถือ: เมนู 1–4 เป็นแถวที่สองเต็มความกว้าง ── */
+@media (max-width: 700px) {
+  .hrow { padding: 6px 10px 0; gap: 6px; }
+  #tabs { order: 3; flex-basis: 100%; gap: 3px; }
+  .tab { flex: 1; flex-direction: column; gap: 1px; padding: 6px 2px 5px; font-size: .74em; justify-content: center; }
+  .tab .ic { font-size: 1.35em; }
+  .tab .num { display: none; }
+  .tab .wd { position: absolute; top: 5px; right: 8px; }
+  .tab .dot { position: absolute; top: 2px; right: 6px; }
+  #sync, .tbtn .lbl { display: none; }
+  .brand small { max-width: 120px; }
+  .tools { padding-bottom: 4px; }
+}
+</style>
+</head>
+<body>
+
+<header id="hdr">
+  <div class="hrow">
+    <div class="brand">
+      <img src="logowing23.png" alt="กองบิน ๒๓">
+      <div><b>ระบบจำหน่ายบุคลากร</b><small id="who">กองบิน ๒๓</small></div>
+    </div>
+    <nav id="tabs" role="tablist" aria-label="เมนูหลัก"></nav>
+    <div class="tools">
+      <span id="sync"></span>
+      <button class="tbtn" id="dm" type="button" title="สลับ Dark/Light Mode" aria-label="สลับโหมดมืด">🌙</button>
+      <button class="tbtn" id="lo" type="button" title="ออกจากระบบ">🚪<span class="lbl"> ออกจากระบบ</span></button>
+    </div>
+  </div>
+  <div id="barwrap"><div id="bar"></div></div>
+</header>
+
+<div id="st" role="status" aria-live="polite"><span class="sp"></span><span id="stt"></span></div>
+<main id="stage"></main>
+
+<script>
+(function () {
+  'use strict';
+  var TABS = [
+    { n: 1, src: 'leave-form.html',      ic: '📝', name: 'บันทึก',      full: 'เมนู 01 · บันทึกการจำหน่าย', c: 'blue',   },
+    { n: 2, src: 'leave-status.html',    ic: '📊', name: 'สถานะ',       full: 'เมนู 02 · สถานะจำหน่าย',     c: 'green'  },
+    { n: 3, src: 'leave-calendar.html',  ic: '📅', name: 'ปฏิทิน',      full: 'เมนู 03 · ปฏิทินการจำหน่าย', c: 'purple' },
+    { n: 4, src: 'leave-available.html', ic: '🟢', name: 'กำลังพลว่าง', full: 'เมนู 04 · กำลังพลที่ว่าง',   c: 'teal'   }
+  ];
+  var $ = function (id) { return document.getElementById(id); };
+  var stage = $('stage'), hdr = $('hdr'), tabsEl = $('tabs');
+  var frames = {};          // n → { n, el, ready }
+  var cur = 0;
+  var booted = false;
+
+  // ── ชื่อผู้ใช้ ──
+  var uName = sessionStorage.getItem('userName') || sessionStorage.getItem('unitName');
+  if (uName) $('who').textContent = '👤 ' + uName;
+
+  // ── ความสูงหัวหน้า → ตำแหน่ง stage ──
+  function fitHeader() { document.documentElement.style.setProperty('--hh', hdr.offsetHeight + 'px'); }
+  window.addEventListener('resize', fitHeader);
+
+  // ── เมนูบน ──
+  TABS.forEach(function (t) {
+    var b = document.createElement('button');
+    b.type = 'button'; b.className = 'tab wait'; b.id = 'tab' + t.n; b.setAttribute('role', 'tab');
+    b.title = t.full;
+    b.style.cssText = '--c:var(--' + t.c + ');--c-l:var(--' + t.c + '-light)';
+    b.innerHTML = '<span class="ic" aria-hidden="true">' + t.ic + '</span><span class="num">' + t.n + '</span><span>' + t.name + '</span><span class="wd" aria-hidden="true"></span><span class="dot" aria-label="มีรายการใหม่"></span>';
+    b.addEventListener('click', function () { show(t.n); });
+    tabsEl.appendChild(b);
+  });
+  var dots = {};
+  function setDot(n, c) {
+    dots[n] = c;
+    var b = $('tab' + n); if (!b) return;
+    b.classList.toggle('hasdot', c > 0);
+    b.querySelector('.dot').textContent = c > 99 ? '99+' : c;
+  }
+  function markTabs() {
+    TABS.forEach(function (t) {
+      var b = $('tab' + t.n), f = frames[t.n];
+      b.classList.toggle('on', cur === t.n);
+      b.setAttribute('aria-selected', cur === t.n ? 'true' : 'false');
+      b.classList.toggle('wait', !(f && f.ready));
+    });
+  }
+
+  // ── เส้น loader + ป้ายสถานะ ──
+  var bar = $('bar'), st = $('st'), stt = $('stt'), stTimer = null;
+  function setBar(p, run) { bar.style.opacity = '1'; bar.style.width = p + '%'; bar.classList.toggle('run', !!run); }
+  function setStatus(msg, ok, autoHideMs) {
+    clearTimeout(stTimer);
+    stt.textContent = msg; st.classList.toggle('ok', !!ok); st.classList.add('show');
+    if (autoHideMs) stTimer = setTimeout(function () { st.classList.remove('show'); }, autoHideMs);
+  }
+  function hideStatus() { st.classList.remove('show'); }
+
+  // ── สร้าง/แสดง iframe ──
+  function mk(n, url) {
+    var f = frames[n];
+    if (f) return f;
+    var t = TABS[n - 1], el = document.createElement('iframe');
+    el.name = 'psms-' + n; el.title = t.full; el.src = url || t.src;
+    el.addEventListener('load', function () { applyTheme(el); });
+    stage.appendChild(el);
+    f = frames[n] = { n: n, el: el, ready: false, wait: [] };
+    markTabs();
+    return f;
+  }
+  function show(n, fromHash) {
+    if (!TABS[n - 1]) n = 1;
+    var f = mk(n);
+    if (cur && cur !== n && frames[cur]) post(frames[cur], { type: 'hidden' });
+    cur = n;
+    setDot(n, 0);
+    Object.keys(frames).forEach(function (k) { frames[k].el.classList.toggle('act', +k === n); });
+    markTabs();
+    if (!fromHash) { try { history.replaceState(null, '', '#' + n); } catch (e) { location.hash = n; } }
+    document.title = TABS[n - 1].name + ' · ระบบจำหน่ายบุคลากร';
+    post(f, { type: 'shown' });
+  }
+  function post(f, msg) {
+    if (!f || !f.el.contentWindow) return;
+    msg.psms = 1;
+    try { f.el.contentWindow.postMessage(msg, location.origin); } catch (e) {}
+  }
+  function whenReady(n, ms) {
+    // รอจนหน้า n ส่ง ready (หรือครบเวลา — กันค้าง)
+    var f = frames[n];
+    return new Promise(function (res) {
+      if (!f || f.ready) return res();
+      f.wait.push(res);
+      setTimeout(res, ms || 12000);
+    });
+  }
+  function markReady(n) {
+    var f = frames[n]; if (!f) return;
+    f.ready = true;
+    var w = f.wait; f.wait = [];
+    w.forEach(function (r) { try { r(); } catch (e) {} });
+    markTabs();
+  }
+
+  // ── ลำดับการโหลด: แผนก (เล็ก) → เมนู 1–2 → เมนู 3–4 เบื้องหลัง ──
+  async function boot() {
+    fitHeader();
+    var want = parseInt((location.hash || '').replace('#', ''), 10);
+    var first = TABS[want - 1] ? want : 1;
+    setBar(8, true); setStatus('กำลังโหลดข้อมูล…');
+    // 1) รายชื่อแผนก (เล็ก) ก่อน — เมนู 1–2 จะได้ใช้ cache ทันทีไม่ต้องยิงซ้ำ
+    try {
+      if (window.DataCache) await Promise.race([DataCache.getDeptList(), new Promise(function (r) { setTimeout(r, 4000); })]);
+    } catch (e) {}
+    setBar(28, true);
+    // 2) เมนู 1–2 (เมนูที่เปิดอยู่ขึ้นก่อน)
+    setStatus('กำลังโหลดเมนู 1–2…');
+    show(first, true);
+    mk(1); mk(2);
+    await Promise.all([whenReady(1), whenReady(2)]);
+    setBar(64, true);
+    // รายชื่อบุคลากรทั้งหมด (ก้อนใหญ่) โหลดเบื้องหลังเพื่อให้เมนู 4 ได้ cache
+    if (window.DataCache) { try { DataCache.getDepts().catch(function () {}); } catch (e) {} }
+    // 3) เมนู 3–4 เบื้องหลัง
+    setStatus('โหลดเมนู 3–4 เบื้องหลัง…');
+    mk(3); mk(4);
+    await Promise.all([whenReady(3), whenReady(4)]);
+    setBar(100, false);
+    booted = true;
+    setStatus('พร้อมใช้งาน ✓', true, 1600);
+    markSynced();
+    fetchVersion().then(function (v) { knownVer = v; }).catch(function () { pollOn = false; renderSync(); });
+    schedulePoll();
+    setTimeout(function () { bar.style.opacity = '0'; }, 500);
+    setTimeout(function () { bar.style.width = '0'; }, 1100);
+  }
+
+  // ── ซิงก์ข้ามหน้า: หน้าไหนบันทึก/ลบ → หน้าอื่นอัปเดตตาม ──
+  var addQ = [], addSrc = {}, addTimer = null, refQ = {}, refTimer = null;
+  function frameOf(win) {
+    var ks = Object.keys(frames);
+    for (var i = 0; i < ks.length; i++) if (frames[ks[i]].el.contentWindow === win) return frames[ks[i]];
+    return null;
+  }
+  function others(srcN) { return Object.keys(frames).map(function (k) { return frames[k]; }).filter(function (f) { return f.n !== srcN; }); }
+  function flushAdded() {
+    addTimer = null;
+    var items = addQ; addQ = []; var srcs = addSrc; addSrc = {};
+    if (!items.length) return;
+    Object.keys(frames).forEach(function (k) {
+      var f = frames[k];
+      // ส่งให้ทุกหน้าที่ไม่ใช่ต้นทาง (ต้นทางมีรายการอยู่ในตัวแล้ว)
+      if (srcs[f.n] && Object.keys(srcs).length === 1) return;
+      if (f.ready) post(f, { type: 'applyAdded', items: items });
+    });
+  }
+  function flushRefresh() {
+    refTimer = null;
+    var srcs = refQ; refQ = {};
+    var order = [2, 3, 4, 1], delay = 0;
+    order.forEach(function (n) {
+      var f = frames[n];
+      if (!f || !f.ready) return;
+      if (srcs[n] && Object.keys(srcs).length === 1) return;
+      setTimeout(function () { post(f, { type: 'refresh' }); }, delay);
+      delay += 250;                     // เว้นจังหวะ ไม่ยิงเซิร์ฟเวอร์พร้อมกันทีเดียว
+    });
+    markSynced();
+  }
+  var lastSync = 0, pollOn = true;
+  function markSynced() { lastSync = Date.now(); renderSync(); }
+  function renderSync() {
+    var el = $('sync');
+    if (!lastSync) { el.textContent = ''; return; }
+    if (!pollOn) {                                         // เซิร์ฟเวอร์ยังเป็นเวอร์ชันเก่า (ไม่มี getVersion) → ไม่ซิงก์อัตโนมัติ
+      var d = new Date(), p = function (x) { return String(x).padStart(2, '0'); };
+      el.textContent = '● อัปเดตล่าสุด ' + p(d.getHours()) + ':' + p(d.getMinutes()); return;
+    }
+    var sec = Math.round((Date.now() - lastSync) / 1000);
+    el.textContent = '● ซิงก์แล้ว ' + (sec < 10 ? 'เมื่อสักครู่' : sec < 90 ? sec + ' วิที่แล้ว' : Math.round(sec / 60) + ' นาทีที่แล้ว');
+  }
+  setInterval(renderSync, 5000);
+
+  // ── ถามเซิร์ฟเวอร์ทุก ~25–30 วินาที ว่ามีคนอื่นบันทึก/ลบหรือไม่ (เลขเวอร์ชันข้อมูล — เบามาก) ──
+  var knownVer = null, pollTimer = null, pollFails = 0, ownUntil = 0, lastPoll = 0;
+  async function fetchVersion() {
+    var r = await fetch(GAS_API_URL + '?action=getVersion&_=' + Date.now(), { cache: 'no-store' });
+    var d = await r.json();
+    if (!d || d.version === undefined || d.error) throw new Error('no getVersion');
+    return String(d.version);
+  }
+  async function poll() {
+    if (!booted || document.hidden || !pollOn) return;
+    lastPoll = Date.now();
+    try {
+      var v = await fetchVersion();
+      pollFails = 0;
+      if (knownVer === null || Date.now() < ownUntil) knownVer = v;            // ช่วงที่เราเพิ่งบันทึกเอง → จำเลขใหม่ ไม่นับเป็นของคนอื่น
+      else if (v !== knownVer) { knownVer = v; remoteChanged(); return; }
+      markSynced();
+    } catch (e) {
+      if (++pollFails >= 3) { pollOn = false; renderSync(); }                  // GAS เก่า/เน็ตล่ม → เลิกถามเงียบๆ ไม่รบกวนผู้ใช้
+    }
+  }
+  function remoteChanged() {
+    setStatus('↻ มีการอัปเดตจากผู้ใช้อื่น', true, 2600);
+    refQ = {};                                                                 // ไม่มีเมนูต้นทาง → รีเฟรชทุกเมนู
+    clearTimeout(refTimer); flushRefresh();
+  }
+  function schedulePoll() {
+    clearTimeout(pollTimer);
+    var base = window.PSMS_POLL_MS || 25000;           // ปรับได้ตอนทดสอบเท่านั้น ค่าปกติ 25–30 วินาที
+    pollTimer = setTimeout(function () { poll().then(schedulePoll, schedulePoll); }, base + (window.PSMS_POLL_MS ? 0 : Math.random() * 5000));
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden && booted && Date.now() - lastPoll > 10000) poll();   // กลับมาที่แท็บ → ถามทันที
+  });
+
+  window.addEventListener('message', function (e) {
+    if (e.origin !== location.origin) return;
+    var m = e.data;
+    if (!m || m.psms !== 1) return;
+    var f = frameOf(e.source);
+    if (!f) return;
+    if (m.type === 'ready') { markReady(f.n); }
+    else if (m.type === 'added' && m.item) {
+      addQ.push(m.item); addSrc[f.n] = 1;
+      clearTimeout(addTimer); addTimer = setTimeout(flushAdded, 150);
+    }
+    else if (m.type === 'pending' && m.items) {            // เมนู 1 เริ่มส่งบันทึก → เมนูอื่นแสดงรายการนี้ทันที (ป้ายกำลังบันทึก)
+      ownUntil = Date.now() + 9000;
+      others(f.n).forEach(function (o) { if (o.ready) post(o, { type: 'applyAdded', items: m.items, pending: true }); });
+    }
+    else if (m.type === 'failed' && m.items) {             // บันทึกไม่สำเร็จ → เอารายการชั่วคราวออก
+      others(f.n).forEach(function (o) { if (o.ready) post(o, { type: 'applyRemoved', items: m.items, onlyInserted: true }); });
+    }
+    else if (m.type === 'removed' && m.items) {            // ยกเลิกการบันทึกสำเร็จ → เอาออกจริง
+      ownUntil = Date.now() + 9000;
+      others(f.n).forEach(function (o) { if (o.ready) post(o, { type: 'applyRemoved', items: m.items, onlyInserted: false }); });
+    }
+    else if (m.type === 'newrows') {                       // เมนูนั้นเจอแถวใหม่จากคนอื่น → จุดแดงบนแท็บ (ถ้าไม่ได้เปิดดูอยู่)
+      if (cur !== f.n) setDot(f.n, (dots[f.n] || 0) + (m.n || 1));
+    }
+    else if (m.type === 'changed') {
+      ownUntil = Date.now() + 9000;
+      refQ[f.n] = 1;
+      clearTimeout(refTimer); refTimer = setTimeout(flushRefresh, 700);
+    }
+    else if (m.type === 'nav' && m.tab && typeof m.url === 'string' && /^leave-[a-z]+\.html(\?|$)/.test(m.url)) {
+      var t = TABS[m.tab - 1]; if (!t) return;
+      var nf = frames[m.tab];
+      if (nf) { nf.ready = false; nf.el.src = m.url; } else { mk(m.tab, m.url); }
+      show(m.tab);
+    }
+  });
+
+  // ── ธีม (สลับโหมดมืด/สว่างให้ทุกหน้าพร้อมกัน) ──
+  var dmBtn = $('dm');
+  function isDark() { return document.documentElement.classList.contains('dark'); }
+  function applyTheme(el) {
+    try { el.contentDocument.documentElement.classList.toggle('dark', isDark()); } catch (e) {}
+  }
+  function syncThemeBtn() { dmBtn.textContent = isDark() ? '☀️' : '🌙'; }
+  dmBtn.addEventListener('click', function () {
+    var dark = !isDark();
+    document.documentElement.classList.toggle('dark', dark);
+    try { localStorage.setItem('theme', dark ? 'dark' : 'light'); } catch (e) {}
+    syncThemeBtn();
+    Object.keys(frames).forEach(function (k) { applyTheme(frames[k].el); });
+  });
+  syncThemeBtn();
+
+  // ── ออกจากระบบ ──
+  $('lo').addEventListener('click', function () {
+    ['loggedIn', 'userName', 'username', 'unitName', 'unitCode'].forEach(function (k) { sessionStorage.removeItem(k); });
+    if (window.DataCache) DataCache.clearAll();
+    window.location.replace('login.html');
+  });
+
+  window.addEventListener('hashchange', function () {
+    var n = parseInt((location.hash || '').replace('#', ''), 10);
+    if (TABS[n - 1] && n !== cur) show(n, true);
+  });
+
+  // ปรับตำแหน่งตอนเริ่ม แล้วบูต
+  fitHeader();
+  document.fonts && document.fonts.ready && document.fonts.ready.then(fitHeader);
+  boot();
+})();
+</script>
+</body>
+</html>
