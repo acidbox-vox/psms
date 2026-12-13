@@ -117,6 +117,14 @@ select:focus, input[type="date"]:focus {
 }
 select:disabled { opacity: 0.4; cursor: not-allowed; }
 
+/* โหมดหลายคน: คนที่วันซ้ำ */
+.sel-tag.conflict { background: rgba(239,68,68,0.12) !important; border-color: rgba(239,68,68,0.55) !important; color: #dc2626 !important; }
+html.dark .sel-tag.conflict { color: #fca5a5 !important; }
+#check-status .mc-body { flex: 1; min-width: 0; line-height: 1.65; text-align: left; font-size: .92em; }
+#check-status .mini-btn { margin-top: 6px; font-family: inherit; font-size: .9em; font-weight: 700; padding: 6px 12px; border-radius: 10px; border: 1.5px solid currentColor; background: transparent; color: inherit; cursor: pointer; }
+/* บอกว่ายังขาดอะไรก่อนบันทึกได้ */
+.save-hint { font-size: .82em; line-height: 1.55; color: #b45309; background: rgba(245,158,11,0.10); border: 1.5px solid rgba(245,158,11,0.35); border-radius: 10px; padding: 8px 12px; margin-top: 8px; }
+html.dark .save-hint { color: #fbbf24; }
 /* ช่องรายละเอียด */
 #f-detail {
   width: 100%; padding: 11px 14px; min-height: 64px; resize: vertical;
@@ -635,6 +643,7 @@ html.dark .del-modal-box, html.dark .modal-box { background: var(--surface) !imp
 
   <div id="saved-bar" role="status"></div>
   <button class="btn-primary" id="btn-save" onclick="doSave()" disabled>💾 บันทึกข้อมูล</button>
+  <div id="save-hint" class="save-hint" style="display:none" role="status"></div>
   <button class="btn-primary" id="btn-save-import" onclick="doSaveImport()" style="display:none" disabled>💾 บันทึกรายการที่ผ่านการตรวจสอบ</button>
   <button class="btn-ghost" onclick="resetForm()">🔄 ล้างข้อมูล</button>
 
@@ -820,7 +829,7 @@ window.psmsRefresh = function () {
   const ds = Object.keys(leavesByDept);
   if (!ds.length) return;
   leavesByDept = {}; allLeaves = [];
-  loadDeptLeaves(ds);
+  loadDeptLeaves(ds).then(function () { try { if (currentMode==='single' || currentMode==='multi') onFieldChange(); } catch (e) {} });   // ข้อมูลเปลี่ยนจากเมนูอื่น → ตรวจวันซ้ำใหม่
 };
 
 /* ── แถบ "บันทึกสำเร็จ → ไปดูในเมนู 2 สถานะจำหน่าย" ──
@@ -1265,12 +1274,12 @@ function renderSelectedTags() {
   if (allDeptMode) {
     if (!selectedPeople.length) { sec.style.display='none'; wrap.innerHTML=''; return; }
     sec.style.display='';
-    wrap.innerHTML = selectedPeople.map(i=>{ const p=otherPool[i]; return p?`<span class="sel-tag">${esc(p.name)} <span class="tg-dept">· ${esc(p.dept)}</span><span class="rm" onclick="togglePerson(${i})">×</span></span>`:''; }).join('');
+    wrap.innerHTML = selectedPeople.map(i=>{ const p=otherPool[i]; if(!p) return ''; const bad=multiCheck&&multiCheck.bad.some(b=>b.p.name===p.name&&b.p.dept===p.dept); return `<span class="sel-tag${bad?' conflict':''}">${bad?'⚠️ ':''}${esc(p.name)} <span class="tg-dept">· ${esc(p.dept)}</span><span class="rm" onclick="togglePerson(${i})">×</span></span>`; }).join('');
     return;
   }
   if (!selectedNames.length) { sec.style.display='none'; wrap.innerHTML=''; return; }
   sec.style.display='';
-  wrap.innerHTML = selectedNames.map(n=>`<span class="sel-tag">${esc(n)}<span class="rm" onclick="toggleName('${esc(n)}')">×</span></span>`).join('');
+  wrap.innerHTML = selectedNames.map(n=>{ const bad=multiCheck&&multiCheck.bad.some(b=>b.p.name===n); return `<span class="sel-tag${bad?' conflict':''}">${bad?'⚠️ ':''}${esc(n)}<span class="rm" onclick="toggleName('${esc(n)}')">×</span></span>`; }).join('');
 }
 let selectedTime = '';
 function selType(t) {
@@ -1395,7 +1404,24 @@ function renderPick() {
   if (anyBusy) sum.innerHTML+='<div class="pick-legend">กรอบแดง = วันที่ซ้ำกับรายการเดิมของคนนี้</div>';
 }
 
-function onFieldChange() {
+/* ── บอกว่า "ยังขาดอะไร" ใต้ปุ่มบันทึก (ปุ่มเทาเฉยๆ ผู้ใช้ไม่รู้ว่าต้องกรอกอะไรเพิ่ม) ── */
+function updateSaveHint() {
+  const el=document.getElementById('save-hint'); if (!el) return;
+  if (currentMode==='import') { el.style.display='none'; return; }
+  const t=document.getElementById('f-type').value, miss=[];
+  if (currentMode==='single' && !document.getElementById('f-name').value) miss.push('เลือกชื่อ');
+  if (currentMode==='multi' && !multiPeople().length) miss.push('เลือกรายชื่ออย่างน้อย 1 คน');
+  if (!t) miss.push('เลือกประเภทการจำหน่าย');
+  else {
+    if (TIME_TYPE_SLOTS[t] && !selectedTime) miss.push('เลือกช่วงเวลา');
+    if (detailRequired(t) && !detailToSave()) miss.push('กรอกรายละเอียด');
+  }
+  if (currentMode!=='other' && !getRanges().length) miss.push('เลือกวันที่');
+  el.textContent = miss.length ? 'ยังบันทึกไม่ได้ — ยังต้อง: ' + miss.join(' · ') : '';
+  el.style.display = miss.length ? 'block' : 'none';
+}
+function onFieldChange() { onFieldChangeCore_(); try { updateSaveHint(); } catch(e) {} }
+function onFieldChangeCore_() {
   clearTimeout(checkTimer);
   { const ta=document.getElementById('f-detail'), t=document.getElementById('f-type').value; if (ta) ta.classList.toggle('need', !!t && detailRequired(t) && !detailToSave()); }
   updatePreviewBasic();
@@ -1408,9 +1434,58 @@ function onFieldChange() {
     else setCheckStatus('','');
   } else {
     const cnt=multiPeople().length, ready=cnt>0&&datesOk&&typeReady;
-    document.getElementById('btn-save').disabled=!ready;
-    if (!ready) setCheckStatus('',''); else setCheckStatus('ok',`✅ พร้อมบันทึก ${cnt} คน`);
+    document.getElementById('btn-save').disabled=true;
+    multiChkSeq++;
+    if (!ready) { multiCheck=null; setSaveLabel(null); setCheckStatus('',''); renderSelectedTags(); }
+    else {                                    // ตรวจวันซ้ำของ "ทุกคนที่เลือก" ก่อน — ไม่ใช่แค่นับจำนวน
+      setCheckStatus('checking',`⏳ กำลังตรวจสอบวันที่ว่างของ ${cnt} คน...`);
+      checkTimer=setTimeout(runMultiCheck,300);
+    }
   }
+}
+/* ══════════ ตรวจวันซ้ำล่วงหน้า (โหมดหลายคน) ══════════
+   บอกว่าใคร "ว่าง" ใคร "ซ้ำ" ก่อนกดบันทึก · คนที่ซ้ำจะถูกข้ามตอนบันทึก (ไม่ใช่ทั้งชุดล้ม) · มีปุ่มเอาคนที่ซ้ำออก */
+let multiCheck = null, multiChkSeq = 0;
+function setSaveLabel(mc) {
+  document.getElementById('btn-save').innerHTML = (mc && mc.bad.length && mc.ok.length) ? `💾 บันทึก ${mc.ok.length} คน (ข้าม ${mc.bad.length} คนที่ซ้ำ)` : '💾 บันทึกข้อมูล';
+}
+function shortConflicts(conflicts) {
+  const f=c=>{ const range=c.dateFrom===c.dateTo?thDate(c.dateFrom):`${thDate(c.dateFrom)} → ${thDate(c.dateTo)}`; return `${esc(fmtType(c.leaveType))} ${range}`; };
+  return conflicts.slice(0,2).map(f).join(' / ') + (conflicts.length>2 ? ` และอีก ${conflicts.length-2} รายการ` : '');
+}
+async function runMultiCheck() {
+  const seq=++multiChkSeq, people=multiPeople();
+  if (!people.length) return;
+  await loadDeptLeaves(people.map(p=>p.dept));
+  if (leavesLoadPromise) await leavesLoadPromise;
+  if (seq!==multiChkSeq || currentMode!=='multi') return;          // ผู้ใช้เปลี่ยนข้อมูลระหว่างรอ → ผลนี้ล้าสมัยแล้ว
+  const type=typeToSave(), ranges=getRanges(), from=document.getElementById('f-from').value, to=document.getElementById('f-to').value;
+  const ok=[], bad=[];
+  people.forEach(p=>{
+    const conflicts = dateMode==='pick' ? findConflictsRanges(p.name,ranges,type) : findConflicts(p.name,from,to,type);
+    if (conflicts.length) bad.push({p,conflicts}); else ok.push(p);
+  });
+  multiCheck={ok,bad};
+  const btn=document.getElementById('btn-save');
+  const lbl=p=>esc(p.name)+(allDeptMode?` <span style="opacity:.7">(${esc(p.dept)})</span>`:'');
+  const freeLine = n => { const shown=ok.slice(0,12).map(lbl).join(', '); return `✅ <b>ว่าง (บันทึกได้)</b>: ${shown}${ok.length>12?` และอีก ${ok.length-12} คน`:''}`; };
+  if (!bad.length) { setCheckStatus('ok','<div class="mc-body">✅ ว่างทุกคน สามารถบันทึก '+ok.length+' คน\n'+freeLine()+'</div>'); btn.disabled=!isTypeReady(); }
+  else {
+    const head = ok.length ? `✅ ว่าง ${ok.length} คน · ❌ วันที่ซ้ำ ${bad.length} คน (จะถูกข้าม ไม่บันทึก)` : '❌ ทุกคนมีวันที่ซ้ำ จึงบันทึกไม่ได้';
+    const shown = bad.slice(0,8).map(b=>`❌ ${lbl(b.p)} — ซ้ำกับ ${shortConflicts(b.conflicts)}`).join('\n');
+    const more = bad.length>8 ? `\n… และอีก ${bad.length-8} คน` : '';
+    setCheckStatus('err', '<div class="mc-body">'+head+'\n'+(ok.length?freeLine()+'\n':'')+shown+more+'\n<button type="button" class="mini-btn" onclick="removeConflicted()">🧹 เอาคนที่ซ้ำออกจากรายการ</button></div>');
+    btn.disabled = ok.length===0 || !isTypeReady();
+  }
+  setSaveLabel(multiCheck);
+  renderSelectedTags();
+}
+function removeConflicted() {
+  if (!multiCheck || !multiCheck.bad.length) return;
+  const key=p=>p.name+'|'+p.dept, gone=new Set(multiCheck.bad.map(b=>key(b.p)));
+  if (allDeptMode) selectedPeople = selectedPeople.filter(i=>{ const p=otherPool[i]; return p && !gone.has(key(p)); });
+  else selectedNames = selectedNames.filter(n=>!multiCheck.bad.some(b=>b.p.name===n));
+  multiCheck=null; renderNameList(); renderSelectedTags(); onFieldChange();
 }
 function parseSlotMinutes(slot) { const [a,b]=slot.split(' - '); const toMin=s=>{ const [h,m]=s.split('.').map(Number); return h*60+m; }; return [toMin(a),toMin(b)]; }
 function slotsOverlap(s1,s2) { const [a1,a2]=parseSlotMinutes(s1),[b1,b2]=parseSlotMinutes(s2); return a1<b2 && a2>b1; }
@@ -1494,19 +1569,27 @@ async function doSaveMulti() {
   const type=typeToSave(), remark=detailToSave(), from=document.getElementById('f-from').value, to=document.getElementById('f-to').value, names=people.map(p=>p.name), lbl=allDeptMode?(p=>`${esc(p.name)} <span style="opacity:.7">(${esc(p.dept)})</span>`):(p=>esc(p.name));
   const btn=document.getElementById('btn-save'); btn.disabled=true; btn.innerHTML=`⏳ กำลังบันทึก 0/${names.length}...`;
   const prog=document.getElementById('multi-progress'); prog.innerHTML=`<b>กำลังบันทึก ${names.length} คน...</b><br>`; prog.className='show';
-  let okCount=0;
+  // ตรวจวันซ้ำของแต่ละคนก่อน แล้วส่งคนที่ผ่านทั้งหมดในคำขอเดียว (saveLeaves) — เร็วกว่าส่งทีละคนมากเมื่อเลือกหลายสิบคน
+  // (ถ้า GAS ยังเป็นเวอร์ชันเก่าที่ไม่มี saveLeaves postSaveItems จะถอยไปบันทึกทีละคนให้เอง)
+  const lines=new Array(names.length), items=[], idx=[];
   for (let i=0;i<names.length;i++) {
-    const name=names[i], dept=people[i].dept; btn.innerHTML=`⏳ กำลังบันทึก ${i+1}/${names.length}...`;
+    const name=names[i], dept=people[i].dept;
     const dup=findConflicts(name,from,to,type);
-    if (dup.length>0) { prog.innerHTML+=`<div class="prog-item err">❌ ${lbl(people[i])} — วันที่ซ้ำ</div>`; continue; }
-    try {
-      const r=await postRetry(API,{method:'POST',body:JSON.stringify({action:'saveLeave',dept,name,leaveType:type,dateFrom:from,dateTo:to,remark,createdBy:CUR_USER})});
-      const data=await r.json();
-      if (data.success) { addLeaveLocal({name,dept,leaveType:type,dateFrom:from,dateTo:to,remark}); prog.innerHTML+=`<div class="prog-item ok">✅ ${lbl(people[i])}</div>`; okCount++; }
-      else if (data.duplicate) { prog.innerHTML+=`<div class="prog-item err">❌ ${lbl(people[i])} — ${esc(data.message||'ซ้ำ')}</div>`; }
-      else { prog.innerHTML+=`<div class="prog-item err">❌ ${lbl(people[i])} — ${esc(data.message||'ไม่สำเร็จ')}</div>`; }
-    } catch(e) { prog.innerHTML+=`<div class="prog-item err">❌ ${lbl(people[i])} — ${esc(e.message)}</div>`; }
+    if (dup.length>0) { lines[i]=`<div class="prog-item err">❌ ${lbl(people[i])} — วันที่ซ้ำ</div>`; continue; }
+    items.push({dept,name,leaveType:type,dateFrom:from,dateTo:to,remark}); idx.push(i);
   }
+  let okCount=0;
+  if (items.length) {
+    btn.innerHTML=`⏳ กำลังบันทึก ${items.length} คน...`;
+    let results=[];
+    try { results=await postSaveItems(items); } catch(e) { results=items.map(()=>({ok:false,message:e.message})); }
+    items.forEach((it,k)=>{
+      const i=idx[k], res=results[k]||{ok:false,message:'ไม่ได้รับผลตอบกลับ'};
+      if (res.ok) { addLeaveLocal({name:it.name,dept:it.dept,leaveType:it.leaveType,dateFrom:it.dateFrom,dateTo:it.dateTo,remark:it.remark}); lines[i]=`<div class="prog-item ok">✅ ${lbl(people[i])}</div>`; okCount++; }
+      else lines[i]=`<div class="prog-item err">❌ ${lbl(people[i])} — ${esc(res.message||(res.duplicate?'ซ้ำ':'ไม่สำเร็จ'))}</div>`;
+    });
+  }
+  prog.innerHTML+=lines.join('');
   if (window.DataCache) DataCache.invalidate();
   prog.innerHTML+=`<br><b>เสร็จสิ้น: บันทึกสำเร็จ ${okCount}/${names.length} คน</b>`;
   showToast(`✅ บันทึกสำเร็จ ${okCount}/${names.length} คน`,'success');
