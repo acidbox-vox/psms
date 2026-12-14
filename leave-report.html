@@ -745,6 +745,8 @@ let peoplePoolState = 'idle';   // idle | loading | ready | error
 let pdShown = [];               // รายการที่แสดงใน dropdown ตอนนี้ (อ้างด้วย index)
 let pdHits = [];                // ผลค้นหาทั้งหมด (ใช้กับ "เลือกทั้งหมดที่พบ")
 const pKey = p => (p.dept||'')+'\u0001'+(p.name||'');
+// ชื่อแบบปรับมาตรฐาน: ตัดช่องว่างเกิน/อักขระล่องหน
+const normName = n => String(n||'').normalize('NFC').replace(/[\u200B-\u200D\uFEFF]/g,'').replace(/\s+/g,' ').trim();
 async function loadPeoplePool(){
   if(peoplePoolState==='loading'||peoplePoolState==='ready') return;
   peoplePoolState='loading'; setPeopleStatus('loading','กำลังโหลดรายชื่อบุคลากร...');
@@ -846,6 +848,7 @@ window.onload = async function(){ var __hid=false; var __hideOnce=function(){if(
   setTimeout(function(){ if(window.loadXLSX) loadXLSX().catch(function(){}); }, 2500); // เตรียมไลบรารี Excel ไว้เบื้องหลัง
   setTimeout(__hideOnce, 8000); // กันลูปโหลดค้าง — ซ่อน loader แน่นอนภายใน 8 วิ ไม่ว่าจะเกิดอะไรขึ้น
   buildTypeChecks();
+  DataCache.getLeaves().catch(function(){});   // เริ่มโหลดข้อมูลพร้อมรายชื่อแผนก ไม่ต้องรอกัน
   document.getElementById('f-month').value = String(new Date().getMonth()+1).padStart(2,'0');
   buildYearOptions([], String(new Date().getFullYear()));
   const now=new Date(),y=now.getFullYear(),m=now.getMonth();
@@ -897,18 +900,9 @@ window.onload = async function(){ var __hid=false; var __hideOnce=function(){if(
     return; // loadData จะเรียก renderReport เอง
   }
 
-  // ถ้า cache leaves มีอยู่แล้ว บอกผู้ใช้ว่าพร้อมค้นหา
-  try{
-    const cached=sessionStorage.getItem('cache_leaves');
-    if(cached){
-      const obj=JSON.parse(cached);
-      if(Date.now()-obj.ts < 3*60*1000){
-        allData=obj.data||[]; dataLoaded=true;
-        if(peoplePoolState!=='ready') setPeopleStatus('ready',`✅ มีข้อมูลใน cache — พร้อมค้นหา ${allData.length} รายการ`);
-      }
-    }
-  }catch(e){}
 };
+// app.html แจ้งว่าข้อมูลเปลี่ยน → เก็บข้อมูลใหม่ไว้ (ไม่วาดรายงานทับช่องที่กรอกแล้ว กด "แสดงรายงาน" เพื่ออัปเดต)
+window.psmsRefresh = async function(){ if(!dataLoaded) return; try{ allData = await DataCache.getLeaves(); }catch(e){} };
 
 /* ── Load leaves on demand ── */
 async function doSearch(){
@@ -960,64 +954,11 @@ async function loadData(force){
     return;
   }
 
-  // ถ้า DataCache มีข้อมูลอยู่แล้ว (cache hit) — แสดง progress แบบเร็ว
-  const cached = !force && window.sessionStorage && sessionStorage.getItem('cache_leaves');
-  if(cached){
-    showProgress(30,'📦 อ่านจาก cache...');
-    setPeopleStatus('loading','กำลังเตรียมข้อมูล...');
-    await new Promise(r=>setTimeout(r,0));
-    updateProgress(80,'✅ โหลดจาก cache สำเร็จ');
-    await new Promise(r=>setTimeout(r,0));
-  } else {
-    showProgress(5,'🌐 กำลังเชื่อมต่อ GAS...');
-    setPeopleStatus('loading','กำลังโหลดข้อมูลจากเซิร์ฟเวอร์...');
-  }
+  showProgress(30,'📡 กำลังดึงข้อมูล...');
+  setPeopleStatus('loading','กำลังโหลดข้อมูล...');
 
   try{
-    let data;
-    if(window.DataCache && cached){
-      data = await DataCache.getLeaves(force);
-      updateProgress(95,'🔄 ประมวลผล...');
-    } else {
-      // Fetch with Content-Length progress if available
-      updateProgress(10,'📡 ดึงข้อมูลจาก Google Apps Script...');
-      const resp = await fetch((window.DataCache?GAS_API_URL:API)+'?action=getLeaves');
-      const contentLength = resp.headers.get('Content-Length');
-      if(contentLength){
-        const total = +contentLength;
-        const reader = resp.body.getReader();
-        let received = 0; const chunks = [];
-        while(true){
-          const {done,value} = await reader.read();
-          if(done) break;
-          chunks.push(value); received+=value.length;
-          const pct = Math.min(85, 10 + Math.round((received/total)*75));
-          updateProgress(pct, `📥 รับข้อมูล ${(received/1024).toFixed(0)} KB...`);
-        }
-        updateProgress(88,'🔄 แปลงข้อมูล...');
-        const text = new TextDecoder().decode(
-          chunks.reduce((a,b)=>{ const c=new Uint8Array(a.length+b.length); c.set(a);c.set(b,a.length);return c;},
-          new Uint8Array(0)));
-        data = JSON.parse(text)||[];
-        if(window.DataCache) sessionStorage.setItem('cache_leaves',JSON.stringify({ts:Date.now(),data}));
-      } else {
-        // No Content-Length — fake incremental progress
-        updateProgress(15,'📡 รอการตอบกลับ...');
-        const timer = setInterval(()=>{
-          const bar=document.getElementById('prog-bar');
-          if(!bar){clearInterval(timer);return;}
-          const cur=parseFloat(bar.style.width)||15;
-          if(cur<82) { bar.style.width=(cur+2)+'%';
-            const pctEl=document.getElementById('report-inner').querySelector('.progress-pct');
-            if(pctEl) pctEl.textContent=Math.round(cur+2)+'%'; }
-        },400);
-        try{
-          data = window.DataCache ? await DataCache.getLeaves(force)
-            : await resp.json()||[];
-        }finally{ clearInterval(timer); }
-        updateProgress(88,'🔄 ประมวลผล...');
-      }
-    }
+    const data = await DataCache.getLeaves(force);
     await new Promise(r=>setTimeout(r,0));
     updateProgress(95,'🗂️ เตรียมรายชื่อ...');
     allData = data || [];
@@ -1071,13 +1012,13 @@ function filterRows(skipAct){
   const dateFrom=document.getElementById('f-date-from').value;
   const dateTo=document.getElementById('f-date-to').value;
   const selTypes=getSelectedTypes();
-  const selKeys=selectedPeople.length?new Set(selectedPeople.map(pKey)):null, selNames=new Set(selectedPeople.map(p=>p.name));
+  const selNames=selectedPeople.length?new Set(selectedPeople.map(p=>normName(p.name))):null;
   const sTokens=searchTokens();
 
   return allData.filter(r=>{
     // แผนก (ถ้ามีรายชื่อที่เลือกไว้ ข้ามตัวกรองแผนก)
-    // รายชื่อที่เลือก → จับคู่ แผนก+ชื่อ อัตโนมัติ (ข้ามตัวกรองแผนก)
-    if(selKeys){ if(!selKeys.has(pKey(r)) && !(!r.dept && selNames.has(r.name))) return false; }
+    // รายชื่อที่เลือก → จับคู่ด้วยชื่อ ไม่สนแผนก (ย้ายแผนก/บันทึกคนละแผนกก็ยังมา)
+    if(selNames){ if(!selNames.has(normName(r.name))) return false; }
     else if(deptFilter && r.dept!==deptFilter) return false;
     // ประเภท
     if(!selTypes.includes(baseType(r.leaveType))) return false;
@@ -1306,8 +1247,6 @@ function renderReport(){
   const preRows=filterRows(true);                         // ทุกเรื่องที่ตรงตัวกรอง (ใช้สร้างแผงเลือกเรื่อง)
   const actPanel=activityPanelHTML(preRows);
   const rows=filterRows();                               // เฉพาะเรื่องที่ติ๊กไว้
-  const indexed=rows.map((r,_)=>({r,idx:allData.indexOf(r)}));
-  indexed.sort((a,b)=>b.idx-a.idx);
 
   // subtitle
   let subtitle='';
@@ -1343,6 +1282,10 @@ function renderReport(){
     <span class="sum-badge sum-total">📋 รวม ${rows.length} รายการ</span>`;
   TYPE_ALL.forEach(t=>{if(sumCounts[t]>0) html+=`<span class="sum-badge ${TYPE_CLS[t]}">${TYPE_ICON[t]||''} ${t} ${sumCounts[t]}</span>`;});
   html+='</div>';
+  if(selectedPeople.length){
+    const got=new Set(rows.map(x=>normName(x.name))), none=selectedPeople.filter(p=>!got.has(normName(p.name)));
+    if(none.length) html+=`<div class="no-print" style="margin:8px 0;font-size:.82em;color:#b45309">⚠️ ไม่มีรายการตามช่วงเวลา/ประเภทที่เลือก ${none.length} คน: ${none.map(p=>esc(p.name)).join(', ')}</div>`;
+  }
   if(rows.length) html+=detailSummaryHTML(rows);
 
   if(!rows.length){

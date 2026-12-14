@@ -934,6 +934,7 @@ async function initLoad() {
   };
   await run();
   if (window.Loader) Loader.hide();
+  if (window.DataCache) DataCache.getLeaves().catch(function(){});   // เตรียมข้อมูลตรวจวันซ้ำไว้ล่วงหน้า
   if (allDeptMode) applyAllDeptUI();   // เริ่มโหลดรายชื่อทุกแผนกเบื้องหลัง
 }
 // โหมดนำเข้าไฟล์ต้องตรวจชื่อกับทุกแผนก จึงโหลดรายชื่อบุคลากรทั้งหมดตอนนั้นเท่านั้น
@@ -1430,7 +1431,7 @@ function onFieldChangeCore_() {
   const ranges=getRanges(), datesOk=ranges.length>0, typeReady=isTypeReady();
   if (currentMode==='single') {
     const name=document.getElementById('f-name').value;
-    if (name&&datesOk&&typeReady) { document.getElementById('btn-save').disabled=true; setCheckStatus('checking','⏳ กำลังตรวจสอบวันที่ว่าง...'); checkTimer=setTimeout(async()=>{ if(leavesLoadPromise) await leavesLoadPromise; checkDuplicate(name,ranges); },300); }
+    if (name&&datesOk&&typeReady) { document.getElementById('btn-save').disabled=true; setCheckStatus('checking','⏳ กำลังตรวจสอบวันที่ว่าง...'); checkTimer=setTimeout(async()=>{ if(leavesLoadPromise) await leavesLoadPromise; checkDuplicate(name,ranges); },60); }
     else setCheckStatus('','');
   } else {
     const cnt=multiPeople().length, ready=cnt>0&&datesOk&&typeReady;
@@ -1439,7 +1440,7 @@ function onFieldChangeCore_() {
     if (!ready) { multiCheck=null; setSaveLabel(null); setCheckStatus('',''); renderSelectedTags(); }
     else {                                    // ตรวจวันซ้ำของ "ทุกคนที่เลือก" ก่อน — ไม่ใช่แค่นับจำนวน
       setCheckStatus('checking',`⏳ กำลังตรวจสอบวันที่ว่างของ ${cnt} คน...`);
-      checkTimer=setTimeout(runMultiCheck,300);
+      checkTimer=setTimeout(runMultiCheck,60);
     }
   }
 }
@@ -1802,7 +1803,7 @@ function onOtherChange() {
   checkTimer=setTimeout(async function(){
     await loadDeptLeaves(ids.map(i=>otherPool[i].dept));
     if (currentMode==='other') checkOther();
-  },300);
+  },60);
 }
 function checkOther() {
   const ids=otherPeopleIds(), btn=document.getElementById('btn-save');

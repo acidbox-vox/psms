@@ -488,7 +488,7 @@ window.psmsRefresh = async function () {
   if (!dataLoaded || pendingDeleteIdx !== -1) return;       // ยังไม่เคยแสดง หรือกำลังเปิดหน้าต่างยืนยันลบ → ไม่แตะ
   const key = queryKey(), q = currentQuery(), seq = ++reqSeq;
   try {
-    const rows = window.DataCache ? await DataCache.getLeavesFiltered(q, true) : await fetchLeavesDirect(q, true);
+    const rows = window.DataCache ? await DataCache.getLeavesFiltered(q, false) : await fetchLeavesDirect(q, true);
     if (seq !== reqSeq || pendingDeleteIdx !== -1) return;
     const had = new Set(allData.map(rowKey));
     const fresh = rows.filter(r => !had.has(rowKey(r)));      // แถวที่ "เพิ่งมี" — ที่เราบันทึกเองมีอยู่แล้ว จึงไม่นับ

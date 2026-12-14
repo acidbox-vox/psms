@@ -16,6 +16,7 @@ function doGet(e) {
   else if (action === 'getStatusData') result = getStatusData();
   else if (action === 'getDeleteSetting') result = getDeleteSetting_();
   else if (action === 'getVersion')    result = getDataVersion_();                  // เลขเวอร์ชันข้อมูลการลา — หน้าเว็บถามทุก ~30 วิ เพื่อรู้ว่ามีคนอื่นบันทึก/ลบ
+  else if (action === 'getTodayLog')   result = getTodayLog_(e.parameter);         // แผง "วันนี้ใครบันทึก" ของ tor
   else result = { error: 'Unknown action: ' + action };
 
   return ContentService
@@ -698,7 +699,8 @@ const LEAVES_CHUNK_CHARS = 30000;
 
 function getLeaves(p) {
   p = p || {};
-  if (String(p.nocache) === '1') invalidateLeavesCache_();
+  // ล้างเฉพาะ cache — ห้ามเปลี่ยนเลขเวอร์ชัน ไม่งั้นทุกเครื่องจะรีเฟรชวนกันไม่หยุด
+  if (String(p.nocache) === '1') CacheService.getScriptCache().remove(LEAVES_CACHE_KEY + '_n');
 
   let rows = getLeavesRows_();
 
@@ -888,6 +890,24 @@ function onEdit(e) {
 
 function invalidateDeptsCache_() {
   try { CacheService.getScriptCache().removeAll([DEPTS_CACHE_KEY + '_n', DEPTLIST_CACHE_KEY]); } catch (err) {}
+}
+
+// รายการที่ถูกบันทึก "วันนี้" (CreatedAt) พร้อมผู้บันทึก — เฉพาะ tor
+function getTodayLog_(p) {
+  if (!isDeleteAdmin_(p.user)) return { success: false, message: 'เฉพาะ tor' };
+  const sheet = ensureLeavesSheet(), last = sheet.getLastRow();
+  if (last <= 1) return { success: true, items: [] };
+  const start = Math.max(2, last - 1999);   // รายการใหม่ต่อท้ายชีต อ่านแค่ช่วงท้ายพอ
+  const tz = Session.getScriptTimeZone();
+  const today = Utilities.formatDate(new Date(), tz, 'dd/MM/yyyy');
+  const items = [];
+  sheet.getRange(start, 1, last - start + 1, 8).getValues().forEach(function (r) {
+    const at = (r[6] instanceof Date) ? Utilities.formatDate(r[6], tz, 'dd/MM/yyyy HH:mm:ss') : String(r[6] || '');
+    if (!r[0] || at.indexOf(today) !== 0) return;
+    items.push({ name: String(r[0]), dept: String(r[1]), leaveType: String(r[2]),
+                 dateFrom: normDate(r[3]), dateTo: normDate(r[4]), time: at.slice(11, 16), by: String(r[7] || '') });
+  });
+  return { success: true, items: items };
 }
 
 function getStatusData() {
