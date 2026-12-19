@@ -16,7 +16,6 @@ function doGet(e) {
   else if (action === 'getStatusData') result = getStatusData();
   else if (action === 'getDeleteSetting') result = getDeleteSetting_();
   else if (action === 'getVersion')    result = getDataVersion_();                  // เลขเวอร์ชันข้อมูลการลา — หน้าเว็บถามทุก ~30 วิ เพื่อรู้ว่ามีคนอื่นบันทึก/ลบ
-  else if (action === 'getTodayLog')   result = getTodayLog_(e.parameter);         // แผง "วันนี้ใครบันทึก" ของ tor
   else result = { error: 'Unknown action: ' + action };
 
   return ContentService
@@ -42,6 +41,7 @@ function doPost(e) {
   else if (action === 'saveLeaves')  result = withLeavesLock_(function () { return saveLeaves(data); });
   else if (action === 'deleteLeave') result = withLeavesLock_(function () { return deleteLeave(data); });
   else if (action === 'undoLeaves')  result = withLeavesLock_(function () { return undoLeaves(data); });
+  else if (action === 'updateLeave') result = withLeavesLock_(function () { return updateLeave(data); });
   else if (action === 'setDeleteSetting') result = setDeleteSetting_(data);
   else if (action === 'saveDepts')   result = saveDepts(data.depts);
   else result = { error: 'Unknown action: ' + action };
@@ -678,6 +678,100 @@ function deleteLeave(data) {
 }
 
 // =============================================================
+//  แก้ไขรายการที่บันทึกไว้แล้ว (เมนู 2)
+//  - ทุกคนแก้ได้: "รายละเอียด" (คอลัมน์ F) เท่านั้น — ไม่กระทบวันที่/ประเภท จึงไม่ต้องตรวจวันซ้ำ (เร็ว)
+//  - เฉพาะ tor: แก้ประเภท / วันที่ไป / วันที่กลับ — ตรวจวันซ้ำกับรายการอื่นของคนเดียวกันก่อนเสมอ
+//  - ระบุแถวด้วยข้อมูลเดิมทั้งแถว (ชื่อ+แผนก+ประเภท+วันที่+รายละเอียดเดิม) ถ้ามีคนแก้/ลบไปก่อน → stale ไม่ทับกัน
+//  - ทุกการแก้ถูกบันทึกลงชีต "LeavesEditLog" (ใคร/เมื่อไร/จากอะไรเป็นอะไร)
+//  data = { user, key:{name,dept,leaveType,dateFrom,dateTo,remark}, changes:{remark?,leaveType?,dateFrom?,dateTo?} }
+// =============================================================
+const LEAVES_EDIT_LOG_SHEET = 'LeavesEditLog';
+const ALL_LEAVE_TYPES_ = ['ลา', 'ศึกษา', 'ราชการ', 'ล่วงเวลา', 'เวร', 'อื่นๆ', 'รับเสด็จ', 'ล่วงเวลาเฉพาะ รพ.', 'นอกเวลาเฉพาะ รพ.'];
+function writeLeaveEditLog_(user, name, dept, before, after, tz) {
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    let log = ss.getSheetByName(LEAVES_EDIT_LOG_SHEET);
+    if (!log) {
+      log = ss.insertSheet(LEAVES_EDIT_LOG_SHEET);
+      log.appendRow(['วันที่', 'เวลา', 'ผู้แก้', 'ชื่อ', 'แผนก', 'ประเภทเดิม', 'วันที่ไปเดิม', 'วันที่กลับเดิม', 'รายละเอียดเดิม', 'ประเภทใหม่', 'วันที่ไปใหม่', 'วันที่กลับใหม่', 'รายละเอียดใหม่']);
+      log.setFrozenRows(1);
+    }
+    const now = new Date();
+    log.appendRow([Utilities.formatDate(now, tz, 'dd/MM/yyyy'), Utilities.formatDate(now, tz, 'HH:mm:ss'), user, name, dept,
+      before.type, before.from, before.to, before.remark, after.type, after.from, after.to, after.remark]);
+  } catch (err) {}
+}
+function updateLeave(data) {
+  data = data || {};
+  const user = String(data.user || '').trim();
+  const key = data.key || {}, ch = data.changes || {};
+  if (!user || !key.name || !key.leaveType || !key.dateFrom || !key.dateTo) return { success: false, message: 'ข้อมูลไม่ครบ' };
+
+  const sheet = ensureLeavesSheet();
+  const rows = sheet.getDataRange().getValues();
+  let idx = -1;
+  for (let i = rows.length - 1; i >= 1; i--) {
+    const r = rows[i];
+    if (!r[0]) continue;
+    if (String(r[0]).trim() === String(key.name).trim() &&
+        String(r[1] || '').trim() === String(key.dept || '').trim() &&
+        String(r[2]).trim() === String(key.leaveType).trim() &&
+        normDate(r[3]) === normDate(key.dateFrom) &&
+        normDate(r[4]) === normDate(key.dateTo) &&
+        String(r[5] || '').trim() === String(key.remark || '').trim()) { idx = i; break; }
+  }
+  if (idx < 0) return { success: false, stale: true, message: 'ไม่พบรายการนี้ — อาจถูกแก้ไขหรือลบไปแล้ว กรุณารีเฟรชแล้วลองใหม่' };
+
+  const r = rows[idx];
+  const before = { type: String(r[2]).trim(), from: normDate(r[3]), to: normDate(r[4]), remark: String(r[5] || '').trim() };
+  const after = {
+    type:   ch.leaveType !== undefined ? String(ch.leaveType).trim() : before.type,
+    from:   ch.dateFrom  !== undefined ? normDate(ch.dateFrom)       : before.from,
+    to:     ch.dateTo    !== undefined ? normDate(ch.dateTo)         : before.to,
+    remark: ch.remark    !== undefined ? String(ch.remark).replace(/\s+/g, ' ').trim() : before.remark
+  };
+  const structural = after.type !== before.type || after.from !== before.from || after.to !== before.to;
+  if (structural && !isDeleteAdmin_(user)) return { success: false, message: 'แก้ประเภท/วันที่ได้เฉพาะผู้ดูแล (tor) — ผู้ใช้ทั่วไปแก้ได้เฉพาะรายละเอียด' };
+  if (!structural && after.remark === before.remark) return { success: true, unchanged: true, message: 'ไม่มีการเปลี่ยนแปลง' };
+
+  if (structural) {
+    if (!after.from || !after.to) return { success: false, message: 'วันที่ไม่ถูกต้อง' };
+    if (after.from > after.to) return { success: false, message: 'วันที่กลับต้องไม่ก่อนวันที่ไป' };
+    if (ALL_LEAVE_TYPES_.indexOf(leaveBase_(after.type)) < 0) return { success: false, message: 'ประเภทไม่ถูกต้อง' };
+    if (TIME_SLOT_TYPES_.indexOf(leaveBase_(after.type)) > -1 && !leaveSlot_(after.type)) return { success: false, message: 'ประเภทนี้ต้องระบุช่วงเวลา' };
+  }
+  if (detailMissing_(after.type, after.remark)) return { success: false, message: DETAIL_MISSING_MSG_ };
+
+  if (structural) {               // เฉพาะ tor ที่แก้วัน/ประเภท: ตรวจซ้ำกับรายการอื่นของคนเดียวกัน (ไม่นับแถวตัวเอง)
+    const conflicts = [];
+    for (let i = 1; i < rows.length; i++) {
+      if (i === idx) continue;
+      const row = rows[i];
+      if (!row[0] || String(row[0]).trim() !== String(key.name).trim()) continue;
+      const exFrom = normDate(row[3]), exTo = normDate(row[4]);
+      if (!exFrom || !exTo) continue;
+      if (after.from <= exTo && after.to >= exFrom && leaveTypesConflict_(after.type, row[2])) conflicts.push({ t: String(row[2]), f: exFrom, e: exTo });
+    }
+    if (conflicts.length) {
+      const TH_M = ['','ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
+      const th = function (x) { const p = x.split('-'); return +p[2] + ' ' + TH_M[+p[1]] + ' ' + (+p[0] + 543); };
+      return { success: false, duplicate: true, message: String(key.name) + ' มีรายการที่วันที่ซ้ำกันอยู่แล้ว:\n' + conflicts.map(function (c) { return '• ' + c.t + ': ' + th(c.f) + (c.f !== c.e ? ' → ' + th(c.e) : ''); }).join('\n') };
+    }
+  }
+
+  const rowNo = idx + 1;
+  if (after.type !== before.type)     sheet.getRange(rowNo, 3).setValue(after.type);
+  if (after.from !== before.from)     sheet.getRange(rowNo, 4).setValue(after.from);
+  if (after.to !== before.to)         sheet.getRange(rowNo, 5).setValue(after.to);
+  if (after.remark !== before.remark) sheet.getRange(rowNo, 6).setValue(after.remark);
+  writeLeaveEditLog_(user, String(key.name).trim(), String(key.dept || '').trim(), before, after, Session.getScriptTimeZone());
+  return {
+    success: true, message: 'แก้ไขเรียบร้อย',
+    item: { name: String(key.name).trim(), dept: String(key.dept || '').trim(), leaveType: after.type, dateFrom: after.from, dateTo: after.to, remark: after.remark }
+  };
+}
+
+// =============================================================
 //  getLeaves — กรองฝั่งเซิร์ฟเวอร์ + cache (CacheService)
 //
 //  พารามิเตอร์ (ทั้งหมดไม่บังคับ — ถ้าไม่ส่งอะไรเลยจะได้ทุกแถวเหมือนเดิม
@@ -699,8 +793,7 @@ const LEAVES_CHUNK_CHARS = 30000;
 
 function getLeaves(p) {
   p = p || {};
-  // ล้างเฉพาะ cache — ห้ามเปลี่ยนเลขเวอร์ชัน ไม่งั้นทุกเครื่องจะรีเฟรชวนกันไม่หยุด
-  if (String(p.nocache) === '1') CacheService.getScriptCache().remove(LEAVES_CACHE_KEY + '_n');
+  if (String(p.nocache) === '1') invalidateLeavesCache_();
 
   let rows = getLeavesRows_();
 
@@ -890,24 +983,6 @@ function onEdit(e) {
 
 function invalidateDeptsCache_() {
   try { CacheService.getScriptCache().removeAll([DEPTS_CACHE_KEY + '_n', DEPTLIST_CACHE_KEY]); } catch (err) {}
-}
-
-// รายการที่ถูกบันทึก "วันนี้" (CreatedAt) พร้อมผู้บันทึก — เฉพาะ tor
-function getTodayLog_(p) {
-  if (!isDeleteAdmin_(p.user)) return { success: false, message: 'เฉพาะ tor' };
-  const sheet = ensureLeavesSheet(), last = sheet.getLastRow();
-  if (last <= 1) return { success: true, items: [] };
-  const start = Math.max(2, last - 1999);   // รายการใหม่ต่อท้ายชีต อ่านแค่ช่วงท้ายพอ
-  const tz = Session.getScriptTimeZone();
-  const today = Utilities.formatDate(new Date(), tz, 'dd/MM/yyyy');
-  const items = [];
-  sheet.getRange(start, 1, last - start + 1, 8).getValues().forEach(function (r) {
-    const at = (r[6] instanceof Date) ? Utilities.formatDate(r[6], tz, 'dd/MM/yyyy HH:mm:ss') : String(r[6] || '');
-    if (!r[0] || at.indexOf(today) !== 0) return;
-    items.push({ name: String(r[0]), dept: String(r[1]), leaveType: String(r[2]),
-                 dateFrom: normDate(r[3]), dateTo: normDate(r[4]), time: at.slice(11, 16), by: String(r[7] || '') });
-  });
-  return { success: true, items: items };
 }
 
 function getStatusData() {

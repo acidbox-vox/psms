@@ -165,7 +165,7 @@ tbody td { padding: 9px 14px; font-size: 0.86em; color: var(--text); vertical-al
 .dept-tag { display: inline-block; padding: 2px 8px; border-radius: 5px; background: var(--bg2); font-size: 0.78em; color: var(--text2); border: 1px solid var(--border); }
 .days-pill { display: inline-block; padding: 2px 7px; border-radius: 5px; background: var(--bg); font-size: 0.78em; color: var(--text3); font-weight: 700; border: 1px solid var(--border); }
 .fw6 { font-weight: 600; }
-.del-col { width: 44px; min-width: 44px; padding-left: 10px !important; padding-right: 4px !important; position: sticky; left: 0; z-index: 2; background: var(--surface); }
+.del-col { width: auto; min-width: 44px; padding-left: 10px !important; padding-right: 4px !important; position: sticky; left: 0; z-index: 2; background: var(--surface); }
 thead th.del-col { background: var(--bg2, var(--surface)); z-index: 3; }
 tbody tr:hover td.del-col { background: var(--surface); }
 .pend-chip { margin-left: 6px; font-size: .7em; font-weight: 700; padding: 2px 8px; border-radius: 10px; background: rgba(245,158,11,0.14); color: #b45309; white-space: nowrap; animation: pendPulse 1s ease-in-out infinite; }
@@ -185,6 +185,29 @@ tr.rowpend td { opacity: .78; }
 }
 .del-btn:hover { background: rgba(239,68,68,0.15); border-color: rgba(239,68,68,0.4); }
 
+/* ปุ่มแก้ไข + หน้าต่างแก้ไข */
+.edit-btn { padding: 5px 9px; border-radius: 8px; border: 1px solid rgba(59,124,244,0.25); background: rgba(59,124,244,0.07); color: #2563eb; font-size: 13px; cursor: pointer; transition: all .2s; line-height: 1; }
+.edit-btn:hover { background: rgba(59,124,244,0.16); border-color: rgba(59,124,244,0.45); }
+html.dark .edit-btn { color: #93c5fd; }
+td.del-col .rb { display: flex; gap: 6px; flex-wrap: nowrap; }
+.edit-modal-box { background: var(--surface); border: 1.5px solid var(--border); border-radius: 20px; padding: 24px 20px; max-width: 420px; width: 100%; max-height: 92vh; overflow-y: auto; animation: fadeUp .25s ease; box-shadow: 0 20px 60px rgba(26,35,64,0.18); text-align: left; }
+.edit-modal-box h3 { font-size: 1.02em; font-weight: 800; color: var(--text); margin-bottom: 14px; }
+.ed-row { margin-bottom: 12px; }
+.ed-lbl { font-size: .78em; font-weight: 700; color: var(--text2); margin-bottom: 5px; }
+.ed-ro { font-size: .92em; color: var(--text); padding: 9px 12px; background: var(--bg2); border-radius: 10px; line-height: 1.5; }
+.ed-in { width: 100%; padding: 10px 12px; border: 1.5px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--text); font-family: 'Sarabun', sans-serif; font-size: 14px; outline: none; }
+.ed-in:focus { border-color: rgba(59,124,244,0.6); box-shadow: 0 0 0 3px rgba(59,124,244,0.10); }
+textarea.ed-in { min-height: 76px; resize: vertical; line-height: 1.5; }
+select.ed-in { -webkit-appearance: none; appearance: none; cursor: pointer; padding-right: 34px; border: 1.5px solid var(--border) !important; background-color: var(--bg) !important;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%235a6a8a' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'><polyline points='6 9 12 15 18 9'/></svg>");
+  background-repeat: no-repeat; background-position: right 12px center; }
+input.ed-in[type=date] { min-height: 40px; }
+.ed-two { display: flex; gap: 8px; } .ed-two > * { flex: 1; min-width: 0; }
+.ed-note { font-size: .76em; color: var(--text3); margin-top: 5px; line-height: 1.5; }
+.ed-req { font-size: .86em; font-weight: 700; padding: 1px 8px; border-radius: 10px; margin-left: 6px; background: rgba(239,68,68,0.10); color: #dc2626; }
+#ed-err { display: none; white-space: pre-line; color: #dc2626; background: rgba(239,68,68,0.08); border: 1px solid rgba(239,68,68,0.25); border-radius: 10px; padding: 9px 12px; font-size: .84em; line-height: 1.55; margin-bottom: 12px; }
+#ed-save { flex: 1; padding: 12px; border-radius: 10px; background: #3b7cf4; border: none; color: #fff; font-family: 'Sarabun', sans-serif; font-size: 14px; font-weight: 700; cursor: pointer; }
+#ed-save:disabled { opacity: .55; cursor: not-allowed; }
 /* Delete modal */
 .del-modal-ov {
   display: none; position: fixed; inset: 0; z-index: 300;
@@ -354,6 +377,27 @@ html.dark .del-modal-box, html.dark .modal-box { background: var(--surface) !imp
 
 </div>
 
+<div class="del-modal-ov" id="edit-modal">
+  <div class="edit-modal-box">
+    <h3>✏️ แก้ไขรายการ</h3>
+    <div class="ed-row"><div class="ed-lbl">👤 ชื่อ</div><div class="ed-ro" id="ed-who">—</div></div>
+    <div class="ed-row"><div class="ed-lbl">🗂️ ประเภท</div>
+      <div id="ed-type-ro" class="ed-ro">—</div>
+      <div id="ed-type-wrap" style="display:none"><div class="ed-two"><select id="ed-type" class="ed-in" onchange="edTypeChanged()"></select><select id="ed-slot" class="ed-in" style="display:none"></select></div></div></div>
+    <div class="ed-row"><div class="ed-lbl">📅 วันที่</div>
+      <div id="ed-date-ro" class="ed-ro">—</div>
+      <div id="ed-date-wrap" style="display:none"><div class="ed-two"><input type="date" id="ed-from" class="ed-in" aria-label="วันที่ไป"><input type="date" id="ed-to" class="ed-in" aria-label="วันที่กลับ"></div></div>
+      <div class="ed-note" id="ed-lock-note">แก้ประเภท/วันที่/ลบรายการ ได้เฉพาะผู้ดูแล (tor) — คุณแก้ได้เฉพาะรายละเอียด</div></div>
+    <div class="ed-row"><div class="ed-lbl">📝 รายละเอียด<span class="ed-req" id="ed-req" style="display:none">บังคับกรอก</span></div>
+      <textarea id="ed-detail" class="ed-in" maxlength="300" placeholder="ระบุรายละเอียด เช่น ไปราชการที่ไหน เรื่องอะไร / จำนวนวัน ยอดเงิน"></textarea></div>
+    <div id="ed-err" role="alert"></div>
+    <div class="del-btn-row">
+      <button class="del-cancel" onclick="closeEditModal()">ยกเลิก</button>
+      <button id="ed-save" onclick="saveEdit()">💾 บันทึกการแก้ไข</button>
+    </div>
+  </div>
+</div>
+
 <div class="del-modal-ov" id="del-modal">
   <div class="del-modal-box">
     <div class="mi">🗑️</div>
@@ -485,11 +529,11 @@ function clearFlashLater() { setTimeout(function () { flashKeys = new Set(); }, 
 window.psmsShown  = function () { isShown = true; if (flashKeys.size && dataLoaded) { renderRows(); clearFlashLater(); } };   // เพิ่งเปิดแท็บ → ให้แถวใหม่กะพริบตอนนี้
 window.psmsHidden = function () { isShown = false; };
 window.psmsRefresh = async function () {
-  if (!dataLoaded || pendingDeleteIdx !== -1) return;       // ยังไม่เคยแสดง หรือกำลังเปิดหน้าต่างยืนยันลบ → ไม่แตะ
+  if (!dataLoaded || modalOpen()) return;                    // ยังไม่เคยแสดง หรือกำลังเปิดหน้าต่างแก้ไข/ยืนยันลบ → ไม่แตะ
   const key = queryKey(), q = currentQuery(), seq = ++reqSeq;
   try {
-    const rows = window.DataCache ? await DataCache.getLeavesFiltered(q, false) : await fetchLeavesDirect(q, true);
-    if (seq !== reqSeq || pendingDeleteIdx !== -1) return;
+    const rows = window.DataCache ? await DataCache.getLeavesFiltered(q, true) : await fetchLeavesDirect(q, true);
+    if (seq !== reqSeq || modalOpen()) return;
     const had = new Set(allData.map(rowKey));
     const fresh = rows.filter(r => !had.has(rowKey(r)));      // แถวที่ "เพิ่งมี" — ที่เราบันทึกเองมีอยู่แล้ว จึงไม่นับ
     allData = rows; loadedKey = key; rebuildIndex();
@@ -503,7 +547,7 @@ window.psmsRefresh = async function () {
 };
 // รายการที่เมนู 1 เพิ่งบันทึก: pending=true คือยังรอเซิร์ฟเวอร์ยืนยัน (แสดงป้าย "กำลังบันทึก") ถ้ายืนยันแล้วเอาป้ายออก
 window.psmsApplyAdded = function (items, pending) {
-  if (!dataLoaded || pendingDeleteIdx !== -1 || !items || !items.length) return;
+  if (!dataLoaded || modalOpen() || !items || !items.length) return;
   let n = 0;
   items.forEach(it => {
     const ex = allData.find(r => rowKey(r) === rowKey(it));
@@ -514,7 +558,7 @@ window.psmsApplyAdded = function (items, pending) {
 };
 // onlyInserted=true (บันทึกไม่สำเร็จ): เอาออกเฉพาะแถวที่หน้านี้ใส่เองชั่วคราว ไม่แตะแถวจริงจากชีต · false (ยกเลิกการบันทึกสำเร็จ): เอาออกจริง
 window.psmsApplyRemoved = function (items, onlyInserted) {
-  if (!dataLoaded || pendingDeleteIdx !== -1 || !items || !items.length) return;
+  if (!dataLoaded || modalOpen() || !items || !items.length) return;
   const gone = new Set(items.map(rowKey));
   const before = allData.length;
   allData = allData.filter(r => !(gone.has(rowKey(r)) && (!onlyInserted || r.__ins)));
@@ -776,11 +820,11 @@ function renderRows() {
 // วาดตารางเฉพาะ `shown` แถวแรก (ทีละ 100) — ไม่สร้าง DOM นับหมื่นแถวพร้อมกัน
 function drawTable() {
   const cd = canDelete();
-  let html = `<table><thead><tr>${cd?'<th class="del-col"></th>':''}<th>ชื่อ - นามสกุล</th><th>แผนก</th><th>ประเภท</th><th>รายละเอียด</th><th>วันที่ไป</th><th>วันที่กลับ</th><th>จำนวน</th></tr></thead><tbody>`;
+  let html = `<table><thead><tr><th class="del-col"></th><th>ชื่อ - นามสกุล</th><th>แผนก</th><th>ประเภท</th><th>รายละเอียด</th><th>วันที่ไป</th><th>วันที่กลับ</th><th>จำนวน</th></tr></thead><tbody>`;
   for (let pos = 0; pos < shown; pos++) {
     const r = viewRows[pos], idx = idxMap.get(r);
     const days=dayCount(r.dateFrom,r.dateTo), icon=TYPE_ICON[baseType(r.leaveType)]||'', badgeCls=`b-${slug(baseType(r.leaveType))}`, isNewest=pos===0;
-    html+=`<tr id="row-${idx}" class="${flashKeys.has(rowKey(r))?'rowflash ':''}${r.__pending?'rowpend':''}">${cd?(r.__pending?'<td class="del-col"></td>':`<td class="del-col"><button class="del-btn" onclick="confirmDelete(${idx})" title="ลบรายการ">🗑️</button></td>`):''}<td class="fw6">${esc(r.name)}${r.__pending?'<span class="pend-chip">กำลังบันทึก</span>':''}${isNewest?'<span class="new-badge">ใหม่</span>':''}</td><td><span class="dept-tag">${esc(r.dept||'-')}</span></td><td><span class="badge ${badgeCls}">${icon} ${esc(fmtType(r.leaveType))}</span></td><td class="detail-cell">${esc(r.remark)||'-'}</td><td class="nowrap">${thDate(r.dateFrom)}</td><td class="nowrap">${thDate(r.dateTo)}</td><td><span class="days-pill">${days} วัน</span></td></tr>`;
+    html+=`<tr id="row-${idx}" class="${flashKeys.has(rowKey(r))?'rowflash ':''}${r.__pending?'rowpend':''}">${r.__pending?'<td class="del-col"></td>':`<td class="del-col"><div class="rb"><button class="edit-btn" onclick="openEdit(${idx})" title="แก้ไขรายละเอียด">✏️</button>${cd?`<button class="del-btn" onclick="confirmDelete(${idx})" title="ลบรายการ">🗑️</button>`:''}</div></td>`}<td class="fw6">${esc(r.name)}${r.__pending?'<span class="pend-chip">กำลังบันทึก</span>':''}${isNewest?'<span class="new-badge">ใหม่</span>':''}</td><td><span class="dept-tag">${esc(r.dept||'-')}</span></td><td><span class="badge ${badgeCls}">${icon} ${esc(fmtType(r.leaveType))}</span></td><td class="detail-cell">${esc(r.remark)||'-'}</td><td class="nowrap">${thDate(r.dateFrom)}</td><td class="nowrap">${thDate(r.dateTo)}</td><td><span class="days-pill">${days} วัน</span></td></tr>`;
   }
   html += '</tbody></table>';
   if (shown < viewRows.length) {
@@ -789,6 +833,85 @@ function drawTable() {
   document.getElementById('tbody').innerHTML = html;
 }
 function showMore() { shown = Math.min(shown + PAGE_SIZE, viewRows.length); drawTable(); }
+
+/* ══════════ แก้ไขรายการ ══════════
+   ทุกคน: แก้ "รายละเอียด" ได้ (ไม่กระทบวันที่/ประเภท จึงไม่ต้องตรวจวันซ้ำ)
+   เฉพาะ tor: แก้ประเภท/วันที่ได้ด้วย (เซิร์ฟเวอร์ตรวจวันซ้ำและตรวจสิทธิ์อีกชั้น) */
+const ED_DETAIL_REQUIRED = ['ลา','ศึกษา','ราชการ','ล่วงเวลา','อื่นๆ'];
+const ED_TYPES = ['ลา','ศึกษา','ราชการ','ล่วงเวลา','เวร','อื่นๆ','รับเสด็จ','ล่วงเวลาเฉพาะ รพ.','นอกเวลาเฉพาะ รพ.'];
+const ED_SLOTS = { 'รับเสด็จ': ['03.00 - 07.00','08.00 - 16.00','16.00 - 20.00'], 'ล่วงเวลาเฉพาะ รพ.': ['08.00 - 16.00','16.00 - 24.00','00.00 - 08.00'], 'นอกเวลาเฉพาะ รพ.': ['16.00 - 20.00'] };
+let editIdx = -1;
+function modalOpen() { return pendingDeleteIdx !== -1 || editIdx !== -1; }
+const edNorm = v => String(v||'').replace(/\s+/g,' ').trim();
+function edShowErr(msg) { const e=document.getElementById('ed-err'); e.textContent=msg||''; e.style.display=msg?'block':'none'; }
+function edUpdateReq() {
+  const t = IS_TOR ? document.getElementById('ed-type').value : baseType(allData[editIdx].leaveType);
+  document.getElementById('ed-req').style.display = ED_DETAIL_REQUIRED.includes(t) ? 'inline-block' : 'none';
+}
+function edTypeChanged() {
+  const t=document.getElementById('ed-type').value, sl=document.getElementById('ed-slot');
+  if (ED_SLOTS[t]) { sl.innerHTML = ED_SLOTS[t].map(x=>`<option value="${x}">${x}</option>`).join(''); sl.style.display=''; } else { sl.innerHTML=''; sl.style.display='none'; }
+  edUpdateReq();
+}
+function openEdit(idx) {
+  const r=allData[idx]; if (!r || r.__pending) return;
+  editIdx=idx; edShowErr('');
+  document.getElementById('ed-who').innerText = r.name + (r.dept ? ' · ' + r.dept : '');
+  document.getElementById('ed-detail').value = (r.remark||'').trim();
+  const base=baseType(r.leaveType), slot=(String(r.leaveType).split('|')[1]||'').trim();
+  document.getElementById('ed-type-ro').innerText = (TYPE_ICON[base]||'')+' '+fmtType(r.leaveType);
+  document.getElementById('ed-date-ro').innerText = thDate(r.dateFrom)+(r.dateFrom!==r.dateTo?' → '+thDate(r.dateTo):'');
+  document.getElementById('ed-type-ro').style.display = IS_TOR ? 'none' : '';
+  document.getElementById('ed-date-ro').style.display = IS_TOR ? 'none' : '';
+  document.getElementById('ed-type-wrap').style.display = IS_TOR ? '' : 'none';
+  document.getElementById('ed-date-wrap').style.display = IS_TOR ? '' : 'none';
+  document.getElementById('ed-lock-note').style.display = IS_TOR ? 'none' : '';
+  if (IS_TOR) {
+    document.getElementById('ed-type').innerHTML = ED_TYPES.map(t=>`<option value="${t}"${t===base?' selected':''}>${(TYPE_ICON[t]||'')} ${t}</option>`).join('');
+    edTypeChanged();
+    if (slot && ED_SLOTS[base]) document.getElementById('ed-slot').value = slot;
+    document.getElementById('ed-from').value = r.dateFrom; document.getElementById('ed-to').value = r.dateTo;
+  }
+  edUpdateReq();
+  document.getElementById('edit-modal').classList.add('show');
+  setTimeout(()=>{ try{ document.getElementById('ed-detail').focus(); }catch(e){} },120);
+}
+function closeEditModal() { document.getElementById('edit-modal').classList.remove('show'); editIdx=-1; }
+async function saveEdit() {
+  const r=allData[editIdx]; if (!r) return;
+  const detail=edNorm(document.getElementById('ed-detail').value), changes={};
+  if (detail !== edNorm(r.remark)) changes.remark = detail;
+  let newType = r.leaveType;
+  if (IS_TOR) {
+    const t=document.getElementById('ed-type').value, sl=document.getElementById('ed-slot');
+    newType = ED_SLOTS[t] ? t+'|'+sl.value : t;
+    const from=document.getElementById('ed-from').value, to=document.getElementById('ed-to').value;
+    if (!from || !to) { edShowErr('กรุณาเลือกวันที่ให้ครบ'); return; }
+    if (from > to) { edShowErr('วันที่กลับต้องไม่ก่อนวันที่ไป'); return; }
+    if (newType !== r.leaveType) changes.leaveType = newType;
+    if (from !== r.dateFrom) changes.dateFrom = from;
+    if (to !== r.dateTo) changes.dateTo = to;
+  }
+  if (!Object.keys(changes).length) { closeEditModal(); showToast('ไม่มีการเปลี่ยนแปลง'); return; }
+  if (ED_DETAIL_REQUIRED.includes(baseType(newType)) && !detail) { edShowErr('กรุณากรอกรายละเอียด (บังคับสำหรับประเภท ลา / ศึกษา / ราชการ / ล่วงเวลา / อื่นๆ)'); return; }
+  edShowErr('');
+  const btn=document.getElementById('ed-save'); btn.disabled=true; btn.innerText='⏳ กำลังบันทึก...';
+  try {
+    const res = await postRetry(API, { method:'POST', body: JSON.stringify({ action:'updateLeave', user: CUR_USER,
+      key: { name:r.name, dept:r.dept||'', leaveType:r.leaveType, dateFrom:r.dateFrom, dateTo:r.dateTo, remark:r.remark||'' }, changes }) });
+    const data = await res.json();
+    if (data && data.success) {
+      if (data.item) Object.assign(r, data.item);
+      closeEditModal(); rebuildIndex(); renderRows();
+      showToast(data.unchanged ? 'ไม่มีการเปลี่ยนแปลง' : '✅ แก้ไขเรียบร้อย', 'success');
+      if (window.DataCache) DataCache.invalidate();        // เมนูอื่นรีเฟรชตาม
+    } else {
+      edShowErr((data && data.message) || 'แก้ไขไม่สำเร็จ');
+      if (data && data.stale) { closeEditModal(); showToast('❌ ' + data.message, 'error'); if (window.psmsRefresh) window.psmsRefresh(); else loadData(true); }
+    }
+  } catch (e) { edShowErr('เชื่อมต่อไม่ได้: ' + e.message); }
+  btn.disabled=false; btn.innerText='💾 บันทึกการแก้ไข';
+}
 
 let pendingDeleteIdx = -1;
 function confirmDelete(idx) {

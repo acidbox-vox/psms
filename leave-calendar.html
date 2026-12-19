@@ -343,7 +343,7 @@ function showDetail(dateKey,list) {
 function esc(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
 loadData().then(function(){if(window.Loader)Loader.hide();});
 // ซิงก์กับ app.html
-window.psmsRefresh = function () { if (calBuilt) return loadMonth(false); };
+window.psmsRefresh = function () { if (calBuilt) return loadMonth(true); };
 const lvKey = function (r) { return [r.name, r.dept || '', r.leaveType, r.dateFrom, r.dateTo].join('|'); };
 window.psmsApplyAdded = function (items) {
   if (!calBuilt || !items || !items.length) return;
