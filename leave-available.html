@@ -291,7 +291,7 @@ window.psmsRefresh = async function () {
   if (typeof deptMap === 'undefined' || !deptMap || !Object.keys(deptMap).length) return;
   const parts = document.getElementById('f-month').value.split('-'), seq = ++loadSeq;
   try {
-    const rows = window.DataCache ? await DataCache.getLeavesFiltered({year:parts[0], month:parts[1]}, true) : null;
+    const rows = window.DataCache ? await DataCache.getLeavesFiltered({year:parts[0], month:parts[1]}, false) : null;
     if (!rows || seq !== loadSeq) return;
     allLeaves = rows; applyFilter();
   } catch (e) {}

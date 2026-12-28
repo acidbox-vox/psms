@@ -950,9 +950,15 @@ function writeChunked_(cache, key, rows, ttl) {
 }
 
 // ลบแค่ key "_n" ก็พอ — ไม่มี _n = miss ก้อนที่เหลือจะหมดอายุเอง
+// ล้าง cache อย่างเดียว (ใช้กับ nocache=1 ที่แค่ "อ่านใหม่" ไม่ได้แก้ข้อมูล — ห้ามเลื่อนเลขเวอร์ชัน
+// ไม่งั้นทุกเครื่องจะเห็นว่า "ข้อมูลเปลี่ยน" แล้วต่างดึงแบบข้าม cache กันวนไม่จบ จน Apps Script หมดเวลา)
 function invalidateLeavesCache_() {
   try { CacheService.getScriptCache().remove(LEAVES_CACHE_KEY + '_n'); } catch (err) {}
-  bumpDataVersion_();     // ทุกครั้งที่ชีตการลาเปลี่ยน → เลขเวอร์ชันเปลี่ยน (หน้าเว็บของคนอื่นจะรู้ภายใน ~30 วินาที)
+}
+// ข้อมูลในชีตเปลี่ยนจริง (บันทึก/ลบ/แก้/ยกเลิก/แก้ชีตด้วยมือ) → ล้าง cache + เลื่อนเลขเวอร์ชันให้เครื่องอื่นรู้
+function leavesChanged_() {
+  invalidateLeavesCache_();
+  bumpDataVersion_();
 }
 
 // ครอบ save/delete: ล็อกกันชนกับการเติม cache แล้วล้าง cache หลังเขียนชีตเสร็จ
@@ -965,7 +971,9 @@ function withLeavesLock_(fn) {
   }
   try {
     const result = fn();
-    invalidateLeavesCache_();
+    invalidateLeavesCache_();                               // ล้าง cache เสมอ (ถูกไว้ก่อน)
+    // เลื่อนเลขเวอร์ชันเฉพาะเมื่อมีการเปลี่ยนจริง — คำขอที่ถูกปฏิเสธ (ซ้ำ/ข้อมูลไม่ครบ/ไม่มีการเปลี่ยนแปลง) ไม่ปลุกเครื่องอื่น
+    if (result && result.success && !result.unchanged && (result.saved === undefined || result.saved > 0)) bumpDataVersion_();
     return result;
   } finally {
     lock.releaseLock();
@@ -976,7 +984,7 @@ function withLeavesLock_(fn) {
 function onEdit(e) {
   try {
     const name = e && e.range ? e.range.getSheet().getName() : '';
-    if (name === 'Leaves')           invalidateLeavesCache_();
+    if (name === 'Leaves')           leavesChanged_();
     else if (name === 'Departments') invalidateDeptsCache_();
   } catch (err) {}
 }

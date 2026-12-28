@@ -88,6 +88,13 @@ body { font-family: 'Sarabun', sans-serif; background: var(--bg); color: var(--t
 #stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--bg); visibility: hidden; pointer-events: none; color-scheme: normal; }
 #stage iframe.act { visibility: visible; pointer-events: auto; z-index: 2; }
 
+/* ── จอกลาง (แท็บเล็ต/ไอแพด): เมนู 1–4 ลงมาเป็นแถวที่สองเต็มความกว้าง ไม่ให้ทับชื่อระบบ ── */
+@media (max-width: 1000px) {
+  .hrow { gap: 6px 10px; }
+  #tabs { order: 3; flex-basis: 100%; gap: 4px; }
+  .tab { flex: 1; justify-content: center; padding: 8px 6px 7px; }
+  .tools { margin-left: auto; padding-bottom: 4px; }
+}
 /* ── มือถือ: เมนู 1–4 เป็นแถวที่สองเต็มความกว้าง ── */
 @media (max-width: 700px) {
   .hrow { padding: 6px 10px 0; gap: 6px; }
@@ -133,6 +140,7 @@ body { font-family: 'Sarabun', sans-serif; background: var(--bg); color: var(--t
     { n: 3, src: 'leave-calendar.html',  ic: '📅', name: 'ปฏิทิน',      full: 'เมนู 03 · ปฏิทินการจำหน่าย', c: 'purple' },
     { n: 4, src: 'leave-available.html', ic: '🟢', name: 'กำลังพลว่าง', full: 'เมนู 04 · กำลังพลที่ว่าง',   c: 'teal'   }
   ];
+  var AUTO_SYNC = true;      // ปิดการซิงก์อัตโนมัติทั้งหมดได้ด้วยการเปลี่ยนเป็น false (ถ้าเซิร์ฟเวอร์ Apps Script ช้า/โควตาเต็ม)
   var $ = function (id) { return document.getElementById(id); };
   var stage = $('stage'), hdr = $('hdr'), tabsEl = $('tabs');
   var frames = {};          // n → { n, el, ready }
@@ -206,6 +214,7 @@ body { font-family: 'Sarabun', sans-serif; background: var(--bg); color: var(--t
     if (!fromHash) { try { history.replaceState(null, '', '#' + n); } catch (e) { location.hash = n; } }
     document.title = TABS[n - 1].name + ' · ระบบจำหน่ายบุคลากร';
     post(f, { type: 'shown' });
+    if (f.dirty && f.ready) { f.dirty = false; setTimeout(function () { post(f, { type: 'refresh' }); }, 150); }   // เมนูนี้ข้อมูลเก่าอยู่ → ดึงใหม่ตอนกดเปิด
   }
   function post(f, msg) {
     if (!f || !f.el.contentWindow) return;
@@ -250,14 +259,14 @@ body { font-family: 'Sarabun', sans-serif; background: var(--bg); color: var(--t
     if (window.DataCache) { try { DataCache.getDepts().catch(function () {}); } catch (e) {} }
     // 3) เมนู 3–4 เบื้องหลัง
     setStatus('โหลดเมนู 3–4 เบื้องหลัง…');
-    mk(3); mk(4);
-    await Promise.all([whenReady(3), whenReady(4)]);
+    mk(3); await whenReady(3);                 // ทีละเมนู ไม่ยิงเซิร์ฟเวอร์พร้อมกันทีเดียว
+    setBar(82, true);
+    mk(4); await whenReady(4);
     setBar(100, false);
     booted = true;
     setStatus('พร้อมใช้งาน ✓', true, 1600);
     markSynced();
-    fetchVersion().then(function (v) { knownVer = v; }).catch(function () { pollOn = false; renderSync(); });
-    schedulePoll();
+    if (AUTO_SYNC) { fetchVersion().then(function (v) { knownVer = v; }).catch(function () {}); schedulePoll(); }
     setTimeout(function () { bar.style.opacity = '0'; }, 500);
     setTimeout(function () { bar.style.width = '0'; }, 1100);
   }
@@ -284,13 +293,13 @@ body { font-family: 'Sarabun', sans-serif; background: var(--bg); color: var(--t
   function flushRefresh() {
     refTimer = null;
     var srcs = refQ; refQ = {};
-    var order = [2, 3, 4, 1], delay = 0;
-    order.forEach(function (n) {
-      var f = frames[n];
+    if (window.DataCache && DataCache.clearLocal) DataCache.clearLocal();     // ล้างแคชในเครื่องครั้งเดียว (ทุกเมนูใช้ร่วมกัน) แล้วให้เซิร์ฟเวอร์ตอบจาก cache ของมัน
+    Object.keys(frames).forEach(function (k) {
+      var f = frames[k];
       if (!f || !f.ready) return;
-      if (srcs[n] && Object.keys(srcs).length === 1) return;
-      setTimeout(function () { post(f, { type: 'refresh' }); }, delay);
-      delay += 250;                     // เว้นจังหวะ ไม่ยิงเซิร์ฟเวอร์พร้อมกันทีเดียว
+      if (srcs[f.n] && Object.keys(srcs).length === 1) return;                // ต้นทางมีข้อมูลล่าสุดอยู่แล้ว
+      if (+k === cur || +k === 2) post(f, { type: 'refresh' });               // เมนูที่เปิดดูอยู่ + เมนู 2 (เพื่อจุดแดง/แถวกะพริบ; ถ้ายังไม่ได้เลือกแผนกจะไม่ยิงคำขอเลย)
+      else f.dirty = true;                                                    // เมนูอื่น → ดึงตอนกดเปิด (ลดคำขอลง 3–4 เท่า)
     });
     markSynced();
   }
@@ -311,28 +320,35 @@ body { font-family: 'Sarabun', sans-serif; background: var(--bg); color: var(--t
   // ── ถามเซิร์ฟเวอร์ทุก ~25–30 วินาที ว่ามีคนอื่นบันทึก/ลบหรือไม่ (เลขเวอร์ชันข้อมูล — เบามาก) ──
   var knownVer = null, pollTimer = null, pollFails = 0, ownUntil = 0, lastPoll = 0;
   async function fetchVersion() {
-    var r = await fetch(GAS_API_URL + '?action=getVersion&_=' + Date.now(), { cache: 'no-store' });
-    var d = await r.json();
-    if (!d || d.version === undefined || d.error) throw new Error('no getVersion');
-    return String(d.version);
+    var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    var tm = ctl ? setTimeout(function () { ctl.abort(); }, 8000) : null;      // ช้าเกิน 8 วิ → ข้ามรอบนี้ ไม่ค้างรอ
+    try {
+      var r = await fetch(GAS_API_URL + '?action=getVersion&_=' + Date.now(), { cache: 'no-store', signal: ctl ? ctl.signal : undefined });
+      var d = await r.json();
+      if (!d || d.version === undefined || d.error) throw new Error('no getVersion');
+      return String(d.version);
+    } finally { if (tm) clearTimeout(tm); }
   }
+  var polling = false, noVerFails = 0;
   async function poll() {
-    if (!booted || document.hidden || !pollOn) return;
-    lastPoll = Date.now();
+    if (!AUTO_SYNC || !booted || document.hidden || !pollOn || polling) return;
+    polling = true; lastPoll = Date.now();
     try {
       var v = await fetchVersion();
-      pollFails = 0;
+      noVerFails = 0;
       if (knownVer === null || Date.now() < ownUntil) knownVer = v;            // ช่วงที่เราเพิ่งบันทึกเอง → จำเลขใหม่ ไม่นับเป็นของคนอื่น
       else if (v !== knownVer) { knownVer = v; remoteChanged(); return; }
       markSynced();
     } catch (e) {
-      if (++pollFails >= 3) { pollOn = false; renderSync(); }                  // GAS เก่า/เน็ตล่ม → เลิกถามเงียบๆ ไม่รบกวนผู้ใช้
-    }
+      if (String(e && e.message) === 'no getVersion' && ++noVerFails >= 2) { pollOn = false; renderSync(); }   // GAS เวอร์ชันเก่า → เลิกถาม
+      // เน็ตช้า/หมดเวลา → แค่ข้ามรอบนี้ แล้วลองใหม่รอบหน้า
+    } finally { polling = false; }
   }
   function remoteChanged() {
     setStatus('↻ มีการอัปเดตจากผู้ใช้อื่น', true, 2600);
-    refQ = {};                                                                 // ไม่มีเมนูต้นทาง → รีเฟรชทุกเมนู
-    clearTimeout(refTimer); flushRefresh();
+    refQ = {};                                                                 // ไม่มีเมนูต้นทาง
+    clearTimeout(refTimer);
+    refTimer = setTimeout(flushRefresh, Math.random() * (window.PSMS_JITTER_MS !== undefined ? window.PSMS_JITTER_MS : 8000));   // กระจายเวลา ไม่ให้ทุกเครื่องดึงพร้อมกัน (ผู้ใช้หลายคน = คำขอถล่มเซิร์ฟเวอร์)
   }
   function schedulePoll() {
     clearTimeout(pollTimer);

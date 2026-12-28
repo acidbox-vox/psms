@@ -14,7 +14,6 @@
 // ============================================================
 (function(global){
   const TTL = 3 * 60 * 1000; // 3 นาที
-  const LEAVES_TTL = 10 * 60 * 1000;   // app.html ตรวจเลขเวอร์ชันและดึงใหม่ให้เมื่อข้อมูลเปลี่ยน
 
   function _set(key, data) {
     const val = JSON.stringify({ ts: Date.now(), data: data });
@@ -46,55 +45,45 @@
   }
 
   function _clear() {
-    _mem = null;
-    sessionStorage.removeItem('cache_leaves');
-    sessionStorage.setItem('leaves_gen', Date.now() + '-' + Math.random());   // คำขอที่ค้างอยู่ถือว่าเก่า
+    ['cache_leaves'].forEach(k => sessionStorage.removeItem(k));
     _evictQueries();
   }
 
-  // ── ประวัติการลา: โหลดทั้งหมด "ครั้งเดียว" (compact) แล้วทุกเมนูกรองเองในเครื่อง ──
-  // ใน app.html ทุกหน้าย่อยใช้ข้อมูลและคำขอเดียวกันจากหน้าหลัก จึงไม่ยิงซ้ำ
-  let _mem = null, _inflight = null;
-  const _gen = () => sessionStorage.getItem('leaves_gen') || '0';
-  function _host() {
-    try { if (/^psms-\d$/.test(global.name) && global.parent !== global && global.parent.DataCache) return global.parent.DataCache; } catch (e) {}
-    return null;
-  }
-  async function getLeavesRaw(force, nocache) {
-    const host = _host();
-    if (host) return host.getLeavesRaw(force, nocache);
-    const gen = _gen();
-    if (!force && !nocache) {
-      if (_mem && _mem.gen === gen && Date.now() - _mem.ts < LEAVES_TTL) return _mem.rows;
-      const e = _getEntry('cache_leaves');
-      if (e && Date.now() - e.ts < LEAVES_TTL) return e.data;
-      if (_inflight && _inflight.gen === gen) return _inflight.p;
+  // ดึง leaves — ใช้ cache ถ้ายังไม่หมดอายุ (แยกอิสระจาก getDepts)
+  async function getLeaves(force) {
+    if (!force) {
+      const cached = _get('cache_leaves');
+      if (cached) return _toObjects(cached);
     }
-    const req = { gen: gen };
-    req.p = (async () => {
-      const raw = await _fetchJSON(GAS_API_URL + '?action=getLeaves&compact=1' + (nocache ? '&nocache=1' : ''), 40000);
-      if (!Array.isArray(raw)) throw new Error((raw && raw.error) || 'รูปแบบข้อมูลไม่ถูกต้อง');
-      if (_gen() === gen) { _mem = { ts: Date.now(), gen: gen, rows: raw }; _set('cache_leaves', raw); }
-      return raw;
-    })();
-    _inflight = req;
-    const done = () => { if (_inflight === req) _inflight = null; };
-    req.p.then(done, done);
-    return req.p;
+    // compact=1 → เซิร์ฟเวอร์ส่งเป็นอาร์เรย์ (เล็กกว่าราวครึ่งหนึ่ง) แล้วแปลงกลับเป็นออบเจกต์ที่นี่
+    // เก็บลง cache เป็นออบเจกต์เหมือนเดิม (leave-report อ่าน cache_leaves ตรงๆ)
+    const r = await fetch(GAS_API_URL + '?action=getLeaves&compact=1');
+    const raw = await r.json() || [];
+    if (!Array.isArray(raw)) throw new Error((raw && raw.error) || 'รูปแบบข้อมูลไม่ถูกต้อง');
+    const data = _toObjects(raw);
+    _set('cache_leaves', data);
+    return data;
   }
 
-  async function getLeaves(force) { return _toObjects(await getLeavesRaw(force)); }
-
-  // q = { dept, year, month } (ว่าง = ไม่กรอง) · force = ปุ่มรีเฟรช: อ่านจากชีตใหม่
+  // ดึง leaves แบบกรองที่เซิร์ฟเวอร์ — q = { dept, year, month } (ว่าง = ไม่กรองมิตินั้น)
+  // แยก cache ตามคิวรี จึงเล็กพอสำหรับ sessionStorage; force = ข้ามทั้ง cache เบราว์เซอร์และเซิร์ฟเวอร์
   async function getLeavesFiltered(q, force) {
     q = q || {};
-    let rows = _toObjects(await getLeavesRaw(force, force));
-    if (q.dept) rows = rows.filter(r => r.dept === q.dept);
-    if (q.year) {
-      const from = q.year + '-' + (q.month || '01') + '-01', to = q.year + '-' + (q.month || '12') + '-31';
-      rows = rows.filter(r => r.dateFrom && r.dateFrom <= to && (r.dateTo || r.dateFrom) >= from);
+    const key = 'cache_lq:' + [q.dept || '', q.year || '', q.month || ''].join('|');
+    if (!force) {
+      const cached = _get(key);
+      if (cached) return _toObjects(cached);
     }
-    return rows;
+    const p = new URLSearchParams({ action: 'getLeaves', compact: '1' });
+    if (q.dept)  p.set('dept',  q.dept);
+    if (q.year)  p.set('year',  q.year);
+    if (q.month) p.set('month', q.month);
+    if (force)   p.set('nocache', '1');
+    const r = await fetch(GAS_API_URL + '?' + p.toString());
+    const raw = await r.json();
+    if (!Array.isArray(raw)) throw new Error((raw && raw.error) || 'รูปแบบข้อมูลไม่ถูกต้อง');
+    _set(key, raw);
+    return _toObjects(raw);
   }
 
   // รองรับทั้งแบบอาร์เรย์ (compact) และออบเจกต์ (กรณี GAS เก่ายังไม่ได้ deploy ใหม่)
@@ -327,6 +316,10 @@
     try { if (global.psms && global.psms.emit) global.psms.emit('changed'); } catch (e) {}
   }
 
+  // ล้างแคชข้อมูลการลาในเครื่องนี้เฉยๆ โดย "ไม่" แจ้งเมนูอื่น — ใช้ตอนรีเฟรชเพราะคนอื่นเปลี่ยนข้อมูล
+  // (ถ้าใช้ invalidate() จะวนแจ้งกันไม่จบ) แล้วดึงใหม่แบบปกติ ให้เซิร์ฟเวอร์ตอบจาก cache ของมันเอง ไม่ต้องอ่านชีตซ้ำ
+  function clearLocal() { _clear(); }
+
   // ล้างทุกอย่างรวมแผนก — ใช้ตอนออกจากระบบ
   function clearAll() {
     _clear();
@@ -355,5 +348,5 @@
   // หน้าที่เรียก getDepts() ทีหลังจะได้ของที่มาถึงแล้วหรืออยู่ระหว่างโหลด ไม่ต้องรอ window.onload
   try { if (sessionStorage.getItem('loggedIn') === '1') getDeptList().catch(function () {}); } catch (e) {}
 
-  global.DataCache = { getLeavesRaw, getLeaves, getLeavesFiltered, getDepts, getDeptList, getDeptNames, refreshDepts, preload, invalidate, clearAll };
+  global.DataCache = { getLeaves, getLeavesFiltered, getDepts, getDeptList, getDeptNames, refreshDepts, preload, invalidate, clearLocal, clearAll };
 })(window);

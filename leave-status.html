@@ -532,7 +532,7 @@ window.psmsRefresh = async function () {
   if (!dataLoaded || modalOpen()) return;                    // ยังไม่เคยแสดง หรือกำลังเปิดหน้าต่างแก้ไข/ยืนยันลบ → ไม่แตะ
   const key = queryKey(), q = currentQuery(), seq = ++reqSeq;
   try {
-    const rows = window.DataCache ? await DataCache.getLeavesFiltered(q, true) : await fetchLeavesDirect(q, true);
+    const rows = window.DataCache ? await DataCache.getLeavesFiltered(q, false) : await fetchLeavesDirect(q, false);   // ไม่ข้าม cache ของเซิร์ฟเวอร์ (ผู้เขียนล้างให้แล้ว) — คนแรกที่ถามเป็นคนสร้าง cache ที่เหลืออ่านจาก cache
     if (seq !== reqSeq || modalOpen()) return;
     const had = new Set(allData.map(rowKey));
     const fresh = rows.filter(r => !had.has(rowKey(r)));      // แถวที่ "เพิ่งมี" — ที่เราบันทึกเองมีอยู่แล้ว จึงไม่นับ
